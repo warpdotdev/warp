@@ -105,7 +105,7 @@ use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_conversation_data,
 };
 use super::pi::{self, prepare_pi_environment_config, publish_skills_for_pi};
-use super::skill_dirs_publish::HarnessSupportSkills;
+use super::skill_dirs_publish::{BundledHarnessSkillExclusions, HarnessSupportSkills};
 use super::transcript_persistence::{
     UploadedTranscriptUsage, capture_transcript_with_retry, upload_captured_transcript,
 };
@@ -242,11 +242,13 @@ impl AcpHarness {
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
         factory_repository_contract: bool,
+        bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
     ) -> Result<()> {
+        let bundled_skills = HarnessSupportSkills::Bundled(bundled_harness_skill_exclusions);
         match self.harness {
             Harness::Claude => {
                 prepare_claude_environment_config(
@@ -255,7 +257,7 @@ impl AcpHarness {
                     resolved_env_vars,
                     skill_dirs,
                     factory_repository_contract,
-                    HarnessSupportSkills::Bundled,
+                    bundled_skills,
                     gateway,
                 )?;
                 default_claude_sessions_to_manual_permission_mode()
@@ -278,7 +280,7 @@ impl AcpHarness {
                     harness_working_dir,
                     skill_dirs,
                     factory_repository_contract,
-                    HarnessSupportSkills::Bundled,
+                    bundled_skills,
                 )
             }
             Harness::Gemini => {
@@ -292,7 +294,7 @@ impl AcpHarness {
                     harness_working_dir,
                     skill_dirs,
                     factory_repository_contract,
-                    HarnessSupportSkills::Bundled,
+                    bundled_skills,
                 )
             }
             Harness::Pi => {
@@ -310,6 +312,7 @@ impl AcpHarness {
                     &agent_dir,
                     skill_dirs,
                     factory_repository_contract,
+                    bundled_harness_skill_exclusions,
                 )
             }
             Harness::Antigravity => prepare_antigravity_environment_config(
@@ -317,6 +320,7 @@ impl AcpHarness {
                 workspace_root,
                 skill_dirs,
                 factory_repository_contract,
+                bundled_harness_skill_exclusions,
                 gateway,
             ),
             Harness::Oz | Harness::OpenCode | Harness::Unknown => Ok(()),
@@ -445,6 +449,7 @@ impl ThirdPartyHarness for AcpHarness {
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
         factory_repository_contract: bool,
+        bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
@@ -457,6 +462,7 @@ impl ThirdPartyHarness for AcpHarness {
             resolved_env_vars,
             skill_dirs,
             factory_repository_contract,
+            bundled_harness_skill_exclusions,
             resolved_secrets,
             resolved_mcp_servers,
             third_party_harness_model_config,

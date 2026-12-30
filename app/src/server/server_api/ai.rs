@@ -2352,6 +2352,7 @@ impl ServerApi {
     ) -> anyhow::Result<ExecutionBootstrapData> {
         let mut skill_references = SkillReferenceSupport::AnonymousPublic;
         let mut supports_code_forge_instances = true;
+        let mut supports_execution_features = true;
         let response = loop {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
@@ -2362,6 +2363,8 @@ impl ServerApi {
                     supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents
                         .is_enabled(),
                     supports_code_forge_instances,
+                    supports_execution_features,
+                    capabilities: supports_execution_features.then(Vec::new),
                     secrets_input: TaskSecretsInput {
                         include_gateway: Some(true),
                         task_id: task_id.to_string().into(),
@@ -2376,6 +2379,12 @@ impl ServerApi {
             )?;
             match self.send_graphql_request(operation, None).await {
                 Ok(response) => break response,
+                Err(error)
+                    if supports_execution_features
+                        && is_unknown_execution_features_schema_error(&error) =>
+                {
+                    supports_execution_features = false;
+                }
                 Err(error)
                     if supports_code_forge_instances
                         && !require_instances
@@ -2393,7 +2402,8 @@ impl ServerApi {
             BootstrapTaskResult::TaskOutput(output) => (
                 output
                     .task
-                    .qualified_execution_config
+                    .feature_execution_config
+                    .or(output.task.qualified_execution_config)
                     .or(if require_instances {
                         None
                     } else {
@@ -2771,6 +2781,13 @@ fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bo
         && (message.contains("Cannot query field")
             || message.contains("Unknown argument")
             || message.contains("is not defined by type"))
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn is_unknown_execution_features_schema_error(error: &anyhow::Error) -> bool {
+    let message = error.to_string();
+    message.contains("Unknown argument \"capabilities\"")
+        || message.contains("Cannot query field \"enabledFeatures\"")
 }
 
 pub(super) fn is_unknown_code_forge_schema_error(error: &anyhow::Error) -> bool {

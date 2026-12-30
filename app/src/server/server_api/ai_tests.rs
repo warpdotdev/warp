@@ -377,6 +377,111 @@ fn execution_bootstrap_retries_without_instance_fields_on_an_older_schema() {
 }
 
 #[test]
+fn execution_bootstrap_decodes_enabled_features_and_falls_back_on_older_schema() {
+    let mut with_features = execution_bootstrap_response();
+    let task = with_features["data"]["task"]["task"]
+        .as_object_mut()
+        .unwrap();
+    let mut config = task.remove("qualified_execution_config").unwrap();
+    config["enabledFeatures"] = json!([
+        "factory_third_party_mcp_messaging",
+        "factory_mcp_wait_for_events"
+    ]);
+    task.insert("feature_execution_config".into(), config);
+
+    let fallback_response = execution_bootstrap_response();
+
+    let (supported, unsupported, fallback) = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        let supported = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                body["variables"]["secretsInput"]["workloadToken"] == "features-supported"
+                    && query.contains("capabilities: $capabilities")
+                    && query.contains("enabledFeatures")
+            })
+            .with_status(200)
+            .with_body(with_features.to_string())
+            .expect(1)
+            .create();
+        let unsupported = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                body["variables"]["secretsInput"]["workloadToken"] == "features-unsupported"
+                    && query.contains("capabilities: $capabilities")
+            })
+            .with_status(200)
+            .with_body(
+                json!({"errors": [{"message": "Unknown argument \"capabilities\" on field \"Task.executionConfig\"."}]})
+                    .to_string(),
+            )
+            .expect(1)
+            .create();
+        let fallback = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                body["variables"]["secretsInput"]["workloadToken"] == "features-unsupported"
+                    && query.contains("supportsCodeForgeInstances: true")
+                    && !query.contains("capabilities: $capabilities")
+                    && !query.contains("enabledFeatures")
+            })
+            .with_status(200)
+            .with_body(fallback_response.to_string())
+            .expect(1)
+            .create();
+        (supported, unsupported, fallback)
+    };
+
+    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "features-supported".into(),
+        false,
+        true,
+    ))
+    .unwrap();
+    assert_eq!(
+        data.config.enabled_features,
+        Some(vec![
+            "factory_third_party_mcp_messaging".to_owned(),
+            "factory_mcp_wait_for_events".to_owned(),
+        ])
+    );
+
+    let legacy_data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "features-unsupported".into(),
+        false,
+        true,
+    ))
+    .unwrap();
+    assert_eq!(legacy_data.config.enabled_features, None);
+
+    supported.assert();
+    unsupported.assert();
+    fallback.assert();
+}
+
+#[test]
 fn execution_bootstrap_uses_the_server_selected_message_owner() {
     let _feature = warp_features::FeatureFlag::SessionAgentMessages.override_enabled(true);
     for selected in [false, true] {

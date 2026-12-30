@@ -9,7 +9,9 @@ use warp_core::safe_info;
 
 use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::json_utils::{read_json_file_or_default, write_json_file};
-use super::skill_dirs_publish::{HarnessSupportSkills, publish_skills_for_harness};
+use super::skill_dirs_publish::{
+    BundledHarnessSkillExclusions, HarnessSupportSkills, publish_skills_for_harness,
+};
 
 /// Antigravity reads both its model provider setting and skills from the user's `.gemini` tree.
 pub(super) fn prepare_antigravity_environment_config(
@@ -17,6 +19,7 @@ pub(super) fn prepare_antigravity_environment_config(
     workspace_root: &Path,
     skill_dirs: &[PathBuf],
     factory_repository_contract: bool,
+    bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
     gateway: Option<&ResolvedGateway>,
 ) -> Result<()> {
     let gemini_dir = home_dir.join(".gemini");
@@ -28,7 +31,7 @@ pub(super) fn prepare_antigravity_environment_config(
         warp_isolation_platform::detect().is_some(),
         skill_dirs,
         factory_repository_contract,
-        HarnessSupportSkills::Bundled,
+        HarnessSupportSkills::Bundled(bundled_harness_skill_exclusions),
     )?;
     if !published.is_empty() {
         let published = published.len();

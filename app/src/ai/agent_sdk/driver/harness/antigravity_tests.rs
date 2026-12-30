@@ -98,6 +98,7 @@ fn antigravity_publishes_configured_skills_in_the_user_skill_root() {
         workspace.path(),
         &[source_dir.path().to_path_buf()],
         false,
+        Default::default(),
         None,
     )
     .unwrap();

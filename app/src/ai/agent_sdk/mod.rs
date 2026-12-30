@@ -739,6 +739,10 @@ fn build_execution_task_and_options(
         task_id: Some(task_id),
         execution_id: Some(execution_id.to_owned()),
         use_factory_repositories,
+        bundled_harness_skill_exclusions:
+            driver::harness::BundledHarnessSkillExclusions::from_enabled_features(
+                config.enabled_features.as_deref().unwrap_or(&[]),
+            ),
         github_credential_mode: RunGitHubCredentialMode::Legacy,
         credential_store_owner: None,
         experimental: None,
@@ -1690,6 +1694,7 @@ impl AgentDriverRunner {
                     task_id,
                     execution_id: args.execution_id.clone(),
                     use_factory_repositories,
+                    bundled_harness_skill_exclusions: Default::default(),
                     github_credential_mode,
                     credential_store_owner: None,
                     experimental: None,

@@ -235,6 +235,7 @@ pub(super) fn execution_config() -> ExecutionConfiguration {
     ExecutionConfiguration {
         session_agent_messages: None,
         session_lifecycle_events: None,
+        enabled_features: None,
         task_id: "run-id".into(),
         execution_id: "42".into(),
         conversation_id: None,

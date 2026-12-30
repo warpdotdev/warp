@@ -777,6 +777,7 @@ pub struct AgentDriverOptions {
     /// Execution identity supplied by the cloud launch.
     pub execution_id: Option<String>,
     pub use_factory_repositories: bool,
+    pub(crate) bundled_harness_skill_exclusions: harness::BundledHarnessSkillExclusions,
     pub github_credential_mode: RunGitHubCredentialMode,
     pub(crate) credential_store_owner: Option<ManagedStoreOwner>,
     /// Server-provided experiments for this run.
@@ -850,6 +851,7 @@ struct RunConfiguration {
     task_id: Option<AmbientAgentTaskId>,
     execution_id: Option<String>,
     use_factory_repositories: bool,
+    bundled_harness_skill_exclusions: harness::BundledHarnessSkillExclusions,
     github_credential_mode: RunGitHubCredentialMode,
     credential_store_owner: Option<ManagedStoreOwner>,
     experimental: Option<serde_json::Map<String, serde_json::Value>>,
@@ -894,6 +896,7 @@ fn split_run_options(
         task_id,
         execution_id,
         use_factory_repositories,
+        bundled_harness_skill_exclusions,
         github_credential_mode,
         credential_store_owner,
         experimental,
@@ -1103,6 +1106,7 @@ fn split_run_options(
             task_id,
             execution_id,
             use_factory_repositories,
+            bundled_harness_skill_exclusions,
             github_credential_mode,
             credential_store_owner,
             experimental,
@@ -1239,6 +1243,7 @@ pub struct AgentDriver {
     referenced_skill_sources: HashMap<PathBuf, ReferencedSkillSource>,
     hooks: hooks::RunHooks,
     factory_repository_contract: bool,
+    bundled_harness_skill_exclusions: harness::BundledHarnessSkillExclusions,
     computer_use_configured: bool,
 
     // End-of-run snapshot upload controls.
@@ -1846,6 +1851,7 @@ impl AgentDriver {
             referenced_skill_sources: HashMap::new(),
             hooks: hooks::RunHooks::default(),
             factory_repository_contract: false,
+            bundled_harness_skill_exclusions: harness::BundledHarnessSkillExclusions::default(),
             computer_use_configured: false,
             snapshot_disabled: false,
             snapshot_upload_timeout: snapshot::DEFAULT_SNAPSHOT_UPLOAD_TIMEOUT,
@@ -1883,6 +1889,7 @@ impl AgentDriver {
             task_id,
             execution_id,
             use_factory_repositories,
+            bundled_harness_skill_exclusions,
             github_credential_mode,
             credential_store_owner,
             experimental,
@@ -1941,6 +1948,7 @@ impl AgentDriver {
         self.github_credential_mode = github_credential_mode;
         self.credential_store_owner = credential_store_owner;
         self.factory_repository_contract = use_factory_repositories;
+        self.bundled_harness_skill_exclusions = bundled_harness_skill_exclusions;
         self.experimental = experimental;
         self.parent_run_id = parent_run_id;
         self.idle_on_complete = idle_on_complete;
@@ -3811,6 +3819,7 @@ impl AgentDriver {
             terminal_driver,
             skill_dirs,
             factory_repository_contract,
+            bundled_harness_skill_exclusions,
         ) = foreground
             .spawn(|me, ctx| {
                 if me.harness.is_some() {
@@ -3829,6 +3838,7 @@ impl AgentDriver {
                     me.terminal_driver.clone(),
                     me.skill_dirs.clone(),
                     me.factory_repository_contract,
+                    me.bundled_harness_skill_exclusions,
                 ))
             })
             .await
@@ -3956,6 +3966,7 @@ impl AgentDriver {
                 &resolved_env_vars,
                 &skill_dirs,
                 factory_repository_contract,
+                bundled_harness_skill_exclusions,
                 &secrets_for_harness,
                 &resolved_mcp_servers,
                 third_party_harness_model_config.as_ref(),

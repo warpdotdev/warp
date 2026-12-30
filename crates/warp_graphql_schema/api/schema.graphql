@@ -4075,7 +4075,7 @@ type Task {
   """
   Configuration for the active cloud execution. Requires the execution's workload token.
   """
-  executionConfig(executionId: ID!, supportsAssignmentCommands: Boolean = false, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false, supportsSessionLifecycleEvents: Boolean = false, supportsCodeForgeInstances: Boolean = false): ExecutionConfiguration!
+  executionConfig(executionId: ID!, supportsAssignmentCommands: Boolean = false, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false, supportsSessionLifecycleEvents: Boolean = false, supportsCodeForgeInstances: Boolean = false, capabilities: [String!] = []): ExecutionConfiguration!
 
   """The ID of the task."""
   taskId: ID!
@@ -5513,6 +5513,7 @@ type FactorySkillSelector {
 type ExecutionConfiguration {
   sessionAgentMessages: Boolean!
   sessionLifecycleEvents: Boolean!
+  enabledFeatures: [String!]!
   taskId: ID!
   executionId: ID!
   conversationId: ID
