@@ -581,7 +581,7 @@ fn deferred_capability_bootstrap_subprocess() {
         .create();
     let mut credentials_input = json!({
         "taskId": TASK_ID, "workloadToken": "test-workload-token",
-        "acceptsPartialRefresh": false, "supportsCodeForgeInstances": true
+        "acceptsPartialRefresh": false
     });
     if use_factory_repositories {
         credentials_input["useFactoryRepositories"] = json!(true);

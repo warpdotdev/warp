@@ -27,7 +27,7 @@ fn execution_scope_uses_configuration_team_uid() {
 }
 
 #[test]
-fn execution_repository_requires_an_instance_for_self_managed_gitlab() {
+fn execution_repository_rejects_self_managed_gitlab() {
     let mut source = ConfigSourceRepo {
         code_forge: CodeForge::GitLab,
         git_host: Some("gitlab.example.net".into()),
@@ -38,10 +38,7 @@ fn execution_repository_requires_an_instance_for_self_managed_gitlab() {
     assert!(source_repo(source.clone()).is_err());
 
     source.code_forge_instance_uid = Some(cynic::Id::new("gitlab-instance"));
-    assert_eq!(
-        source_repo(source).unwrap().https_clone_url(),
-        "https://gitlab.example.net/group/subgroup/repo.git"
-    );
+    assert!(source_repo(source).is_err());
 }
 
 #[test]

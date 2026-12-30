@@ -58,14 +58,14 @@ fn provider(credential: &RestrictedTaskGitCredential) -> Result<Provider> {
     let known = provider_for_host(&credential.host);
     let provider = match credential.code_forge {
         Some(CodeForge::GitHub) => Provider::Github,
-        Some(CodeForge::GitLab) => Provider::Gitlab,
+        Some(CodeForge::GitLab) if known == Some(Provider::Gitlab) => Provider::Gitlab,
         Some(CodeForge::AzureDevOps) if known == Some(Provider::AzureDevops) => {
             Provider::AzureDevops
         }
         None if known == Some(Provider::CodeStorage) => Provider::CodeStorage,
         None if known == Some(Provider::Gitlab) => Provider::Gitlab,
         None if known == Some(Provider::AzureDevops) => Provider::AzureDevops,
-        None | Some(CodeForge::Unknown | CodeForge::AzureDevOps) => {
+        None | Some(CodeForge::Unknown | CodeForge::GitLab | CodeForge::AzureDevOps) => {
             bail!("Missing or invalid code forge in per-host Git credentials")
         }
     };

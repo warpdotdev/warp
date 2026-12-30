@@ -26,8 +26,8 @@ use warpui::r#async::Timer;
 
 use super::{
     GIT_CREDENTIALS_BOOTSTRAP_BACKOFF, GIT_CREDENTIALS_REFRESH_INTERVAL, GITHUB_HOST,
-    GitCredential, TaskGitCredentialsError, credential_store_helper,
-    ensure_workload_token_available, git_user_home, home_dir, is_retryable, record_host_identities,
+    GitCredential, READ_ONLY_CREDENTIAL_HELPER, TaskGitCredentialsError,
+    ensure_workload_token_available, home_dir, is_retryable, record_host_identities,
     unique_credentials_by_host, write_gh_hosts_yml, write_git_credentials,
 };
 use crate::server::retry_strategies::with_retry;
@@ -300,10 +300,9 @@ fn prepare(owner: impl Into<ManagedStoreOwner>) -> Result<PathBuf> {
         valid_config_count(std::env::var_os("GIT_CONFIG_COUNT").as_deref()),
         "Restricted GitHub mode does not allow nonzero GIT_CONFIG_COUNT"
     );
-    let git_user_home = git_user_home()?;
     for name in [".netrc", "_netrc"] {
         ensure!(
-            fs::symlink_metadata(git_user_home.join(name))
+            fs::symlink_metadata(home.join(name))
                 .is_err_and(|error| error.kind() == ErrorKind::NotFound),
             "Restricted GitHub mode does not allow inherited netrc credentials"
         );
@@ -364,7 +363,7 @@ fn install_helper(directory: &Path, credentials: &[GitCredential]) -> Result<()>
     git_config(&[
         "--replace-all",
         "credential.helper",
-        credential_store_helper(),
+        READ_ONLY_CREDENTIAL_HELPER,
     ])?;
     install_host_helper(GITHUB_HOST, &directory.join("credentials"))?;
     install_rewrites(GITHUB_HOST)?;
@@ -1286,9 +1285,7 @@ pub(crate) fn restricted_child_environment(
         owner_dir(&owner)?.join("gh").into_os_string(),
     );
     env.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
-    if std::env::var_os("WARP_GIT_AUTH_DIR").is_none() {
-        env.insert("HOME".into(), home_dir()?.into_os_string());
-    }
+    env.insert("HOME".into(), home_dir()?.into_os_string());
     env.insert(
         "GIT_CONFIG_GLOBAL".into(),
         home_dir()?.join(".gitconfig").into_os_string(),

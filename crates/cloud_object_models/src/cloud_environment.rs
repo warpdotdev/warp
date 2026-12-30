@@ -7,6 +7,7 @@ use cloud_objects::cloud_object::{
 use cloud_objects::ids::GenericStringObjectId;
 use serde::{Deserialize, Serialize};
 use url::Url;
+use warp_cli::agent::{RepositoryForge, validate_repository_host};
 
 use crate::{JsonModel, JsonSerializer};
 
@@ -137,7 +138,6 @@ impl SourceRepo {
     }
 
     pub fn validate_host(&self) -> Result<(), &'static str> {
-        use warp_cli::agent::{RepositoryForge, validate_repository_host};
         let forge = match self.code_forge {
             Some(CodeForge::GitHub) => RepositoryForge::GitHub,
             Some(CodeForge::GitLab) => RepositoryForge::GitLab,
