@@ -289,6 +289,11 @@ enum HostEvent {
         reason: &'static str,
         settling: bool,
     },
+    Failed {
+        stream: ResponseStreamId,
+        error: String,
+        settling: bool,
+    },
     Cancelled {
         stream: ResponseStreamId,
         by: TurnCancellation,
@@ -318,6 +323,8 @@ struct RecordingHost {
     /// The next `apply_actions` fails, as when the conversation has gone.
     fail_next_apply: Mutex<bool>,
     actions: Mutex<Vec<(ResponseStreamId, Vec<ClientAction>)>>,
+    finish_error_messages: Mutex<Vec<String>>,
+    failed_errors: Mutex<Vec<RenderableAIError>>,
 }
 
 impl RecordingHost {
@@ -334,6 +341,8 @@ impl RecordingHost {
             task_state: Mutex::new("in_progress"),
             fail_next_apply: Mutex::new(false),
             actions: Mutex::default(),
+            finish_error_messages: Mutex::default(),
+            failed_errors: Mutex::default(),
         }
     }
 
@@ -382,7 +391,9 @@ impl RecordingHost {
         self.wait_for(|events| {
             events
                 .iter()
-                .filter(|event| matches!(event, HostEvent::Finished { .. }))
+                .filter(|event| {
+                    matches!(event, HostEvent::Finished { .. } | HostEvent::Failed { .. })
+                })
                 .count()
                 == count
         })
@@ -507,7 +518,10 @@ impl TurnHost for RecordingHost {
     ) -> Result<()> {
         let reason = match finished.reason {
             Some(stream_finished::Reason::Done(_)) => "done",
-            Some(stream_finished::Reason::InternalError(_)) => "internal_error",
+            Some(stream_finished::Reason::InternalError(error)) => {
+                self.finish_error_messages.lock().push(error.message);
+                "internal_error"
+            }
             _ => "other",
         };
         self.record(HostEvent::Finished {
@@ -516,6 +530,16 @@ impl TurnHost for RecordingHost {
             settling: self.state.is_settling(),
         });
         Ok(())
+    }
+
+    async fn fail_turn(&self, stream_id: ResponseStreamId, error: RenderableAIError) {
+        let rendered = error.to_string();
+        self.failed_errors.lock().push(error);
+        self.record(HostEvent::Failed {
+            stream: stream_id,
+            error: rendered,
+            settling: self.state.is_settling(),
+        });
     }
 
     async fn cancel_turn(&self, stream_id: ResponseStreamId, by: TurnCancellation) {
@@ -3333,5 +3357,90 @@ fn antigravity_usage_updates_accumulate_per_model_across_config_changes() {
     assert_eq!(
         snapshot.payload.attribution[1].usage.input_tokens,
         Some(100)
+    );
+}
+
+#[test]
+fn acp_turn_anthropic_usage_limit_is_not_reported_as_internal_error() {
+    let usage_limit = json!({
+        "code": -32603,
+        "message": "Internal error: API Error: 400 You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.",
+        "data": { "errorKind": "unknown" },
+    });
+    let (host, telemetry) = run_failed_turn(Harness::Claude, usage_limit);
+    let internal_messages = host.finish_error_messages.lock().clone();
+    assert!(
+        internal_messages.is_empty(),
+        "expected clean user-facing provider usage-limit error, but got internal_error: {internal_messages:?}"
+    );
+    let failed = host.failed_errors.lock().clone();
+    assert_eq!(failed.len(), 1);
+    let RenderableAIError::ProviderUsageLimit { message } = &failed[0] else {
+        panic!("expected ProviderUsageLimit, got {:?}", failed[0]);
+    };
+    assert!(message.contains("2027-01-01 at 00:00 UTC"), "{message}");
+    assert!(message.contains("billing and usage limits"), "{message}");
+    assert!(!message.contains("ACP error -32603"), "{message}");
+    assert!(!message.contains("Internal error:"), "{message}");
+    assert!(!message.contains("errorKind"), "{message}");
+    assert_eq!(
+        telemetry.actions(AcpActionEvent::Turn),
+        vec![("error_turn_failed", true)]
+    );
+}
+
+#[test]
+fn acp_turn_codex_usage_limit_is_not_reported_as_internal_error() {
+    let usage_limit = json!({
+        "code": -32603,
+        "message": "Internal error",
+        "data": { "codexErrorInfo": "usageLimitExceeded" },
+    });
+    let (host, telemetry) = run_failed_turn(Harness::Codex, usage_limit);
+    let internal_messages = host.finish_error_messages.lock().clone();
+    assert!(
+        internal_messages.is_empty(),
+        "expected clean user-facing provider usage-limit error, but got internal_error: {internal_messages:?}"
+    );
+    let failed = host.failed_errors.lock().clone();
+    assert_eq!(failed.len(), 1);
+    let RenderableAIError::ProviderUsageLimit { message } = &failed[0] else {
+        panic!("expected ProviderUsageLimit, got {:?}", failed[0]);
+    };
+    assert!(message.contains("codex"), "{message}");
+    assert!(message.contains("billing and usage limits"), "{message}");
+    assert!(!message.contains("ACP error -32603"), "{message}");
+    assert!(!message.contains("codexErrorInfo"), "{message}");
+    assert_eq!(
+        telemetry.actions(AcpActionEvent::Turn),
+        vec![("error_turn_failed", true)]
+    );
+}
+
+#[test]
+fn acp_turn_auth_required_is_not_reported_as_internal_error() {
+    let auth_error = json!({
+        "code": -32000,
+        "message": "Authentication required",
+    });
+    let (host, telemetry) = run_failed_turn(Harness::Claude, auth_error);
+    let internal_messages = host.finish_error_messages.lock().clone();
+    assert!(
+        internal_messages.is_empty(),
+        "expected clean user-facing harness auth error, but got internal_error: {internal_messages:?}"
+    );
+    let failed = host.failed_errors.lock().clone();
+    assert_eq!(failed.len(), 1);
+    let RenderableAIError::HarnessAuthFailed { message } = &failed[0] else {
+        panic!("expected HarnessAuthFailed, got {:?}", failed[0]);
+    };
+    assert!(message.contains("claude"), "{message}");
+    assert!(message.contains("Authentication required"), "{message}");
+    assert!(message.contains("credentials or API key"), "{message}");
+    assert!(!message.contains("ACP error -32000"), "{message}");
+    assert!(!message.contains("internal error"), "{message}");
+    assert_eq!(
+        telemetry.actions(AcpActionEvent::Turn),
+        vec![("error_turn_failed", true)]
     );
 }

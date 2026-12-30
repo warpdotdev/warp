@@ -757,6 +757,16 @@ pub enum RenderableAIError {
     /// GUI error card (`render_cloud_mode_error_screen`) which shows the
     /// message directly.
     CloudStartupFailed(String),
+    /// An external harness rejected a turn because its credentials or API key are missing,
+    /// expired, or invalid. Always a terminal failure (FAILED).
+    HarnessAuthFailed {
+        message: String,
+    },
+    /// A provider rejected an external harness turn because the workspace API usage or billing
+    /// limit was reached. Always a terminal failure (FAILED).
+    ProviderUsageLimit {
+        message: String,
+    },
     /// A request funded by the user's ChatGPT subscription was rejected by OpenAI's
     /// token-sharing checks. The server authors the copy and the recovery actions; the client
     /// renders them generically and never branches on `code`. Always a terminal failure (FAILED).
@@ -1023,6 +1033,9 @@ impl Display for RenderableAIError {
                  scripts that can exit the shell."
             ),
             Self::CloudStartupFailed(msg) => write!(f, "{msg}"),
+            Self::HarnessAuthFailed { message } | Self::ProviderUsageLimit { message } => {
+                write!(f, "{message}")
+            }
             Self::ChatGPTSubscriptionError {
                 title,
                 message,

@@ -220,3 +220,68 @@ fn each_kind_of_failure_has_its_own_metric_label() {
         "error_session_lost"
     );
 }
+
+#[test]
+fn classify_user_facing_turn_error_handles_auth_and_usage_limit_variants() {
+    let auth_with_detail = anyhow::Error::new(rpc_error(
+        -32000,
+        "Authentication required",
+        Some(json!("expired token")),
+    ));
+    let Some(RenderableAIError::HarnessAuthFailed { message }) =
+        classify_user_facing_turn_error(Harness::Codex, &auth_with_detail)
+    else {
+        panic!("expected HarnessAuthFailed");
+    };
+    assert_eq!(
+        message,
+        "Harness 'codex' authentication failed: Authentication required: expired token. Check or refresh the credentials or API key configured for this harness on the runner or environment."
+    );
+
+    let auth_empty = anyhow::Error::new(rpc_error(-32000, " ", None));
+    let Some(RenderableAIError::HarnessAuthFailed { message }) =
+        classify_user_facing_turn_error(Harness::Claude, &auth_empty)
+    else {
+        panic!("expected HarnessAuthFailed");
+    };
+    assert_eq!(
+        message,
+        "Harness 'claude' authentication failed. Check or refresh the credentials or API key configured for this harness on the runner or environment."
+    );
+
+    let no_reset = anyhow::Error::new(rpc_error(
+        -32603,
+        "Internal error: API Error: 400 You have reached your specified workspace API usage limits.",
+        Some(json!({ "errorKind": "unknown" })),
+    ));
+    let Some(RenderableAIError::ProviderUsageLimit { message }) =
+        classify_user_facing_turn_error(Harness::Claude, &no_reset)
+    else {
+        panic!("expected ProviderUsageLimit");
+    };
+    assert_eq!(
+        message,
+        "Provider API usage limit reached for harness 'claude': You have reached your specified workspace API usage limits. Check your provider workspace billing and usage limits."
+    );
+
+    let in_data = anyhow::Error::new(rpc_error(
+        -32603,
+        "Internal error",
+        Some(json!(
+            "API Error: 400 You have reached your specified workspace API usage limits. You will regain access on 2027-02-01 at 00:00 UTC."
+        )),
+    ));
+    let Some(RenderableAIError::ProviderUsageLimit { message }) =
+        classify_user_facing_turn_error(Harness::Claude, &in_data)
+    else {
+        panic!("expected ProviderUsageLimit");
+    };
+    assert!(message.contains("2027-02-01 at 00:00 UTC"), "{message}");
+    assert!(!message.contains("API Error: 400"), "{message}");
+
+    let unrecognized =
+        anyhow::Error::new(rpc_error(-32603, "Internal error: model overloaded", None));
+    assert!(classify_user_facing_turn_error(Harness::Claude, &unrecognized).is_none());
+    let non_rpc = anyhow!("transport closed");
+    assert!(classify_user_facing_turn_error(Harness::Claude, &non_rpc).is_none());
+}

@@ -31,7 +31,9 @@ use super::protocol::{METHOD_REQUEST_PERMISSION, PermissionOutcome, RequestPermi
 
 const JSON_RPC_VERSION: &str = "2.0";
 const METHOD_NOT_FOUND: i64 = -32601;
-const INTERNAL_ERROR: i64 = -32603;
+pub(super) const INTERNAL_ERROR: i64 = -32603;
+/// ACP's code for a request rejected because the harness lacks valid credentials.
+pub(super) const AUTHENTICATION_REQUIRED: i64 = -32000;
 /// ACP's code for a request naming a resource, such as a session, the agent does not have.
 const RESOURCE_NOT_FOUND: i64 = -32002;
 /// Bounds the rendered `data` so an agent that attaches a large payload (a backtrace, a whole

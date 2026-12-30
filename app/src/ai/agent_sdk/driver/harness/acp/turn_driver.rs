@@ -44,7 +44,10 @@ use super::protocol::{
     SessionUpdateParams, SteeringIdleBehavior, SteeringMeta, SteeringOptions, SteeringOutcome,
     SteeringParams, SteeringResponse, StopReason,
 };
-use super::turn_failure::{PromptErrorReading, classify_turn_failure, read_prompt_error};
+use super::turn_failure::{
+    PromptErrorReading, classify_turn_failure, classify_user_facing_turn_error, read_prompt_error,
+};
+use crate::ai::agent::RenderableAIError;
 use crate::ai::agent_sdk::driver::AgentDriverError;
 use crate::ai::agent_sdk::setup_observability::{
     AcpActionEvent, SetupClientEventReporter, SetupTimestamp,
@@ -105,6 +108,8 @@ pub(super) trait TurnHost: Send + Sync {
         stream_id: ResponseStreamId,
         finished: StreamFinished,
     ) -> Result<()>;
+    /// Ends the stream of a turn that failed with a recognized user-facing error.
+    async fn fail_turn(&self, stream_id: ResponseStreamId, error: RenderableAIError);
     /// Ends the stream of a turn the agent cancelled; `by` decides what the conversation's
     /// status becomes.
     async fn cancel_turn(&self, stream_id: ResponseStreamId, by: TurnCancellation);
@@ -748,16 +753,22 @@ impl TurnDriver {
                     .await;
             }
             Err(error) => {
-                log::error!("ACP turn failed: {error:#}");
-                let finished = StreamFinished {
-                    reason: Some(stream_finished::Reason::InternalError(
-                        stream_finished::InternalError {
-                            message: format!("{error:#}"),
-                        },
-                    )),
-                    ..Default::default()
-                };
-                self.finish_turn(stream_id, finished).await;
+                if let Some(renderable_error) = classify_user_facing_turn_error(self.harness, error)
+                {
+                    log::warn!("ACP turn failed with user-facing error: {error:#}");
+                    self.host.fail_turn(stream_id, renderable_error).await;
+                } else {
+                    log::error!("ACP turn failed: {error:#}");
+                    let finished = StreamFinished {
+                        reason: Some(stream_finished::Reason::InternalError(
+                            stream_finished::InternalError {
+                                message: format!("{error:#}"),
+                            },
+                        )),
+                        ..Default::default()
+                    };
+                    self.finish_turn(stream_id, finished).await;
+                }
             }
         }
         self.request_save().await;
