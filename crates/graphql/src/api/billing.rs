@@ -302,6 +302,10 @@ pub struct AddonCreditsOption {
 }
 
 impl AddonCreditsOption {
+    pub fn purchasable_usage_cents(&self) -> Option<i32> {
+        self.usage_cents.filter(|&cents| cents > 0)
+    }
+
     pub fn rate(&self) -> f32 {
         self.price_usd_cents as f32 / self.credits as f32
     }

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 #[cfg(not(target_family = "wasm"))]
 use std::path::Path;
@@ -27,7 +28,9 @@ use warp_core::channel::ChannelState;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
-use warp_graphql::client::{Operation, get_request_context, get_user_facing_error_message};
+use warp_graphql::client::{
+    GraphQLError, Operation, get_request_context, get_user_facing_error_message,
+};
 use warp_graphql::error::{UserFacingError, UserFacingErrorInterface};
 use warp_graphql::mutations::confirm_file_artifact_upload::{
     ConfirmFileArtifactUpload, ConfirmFileArtifactUploadInput, ConfirmFileArtifactUploadResult,
@@ -91,6 +94,7 @@ use warp_graphql::queries::codebase_context_config::{
 #[cfg(not(target_family = "wasm"))]
 use warp_graphql::queries::execution_config::{
     BootstrapTaskResult, ExecutionBootstrap, ExecutionBootstrapVariables, ExecutionConfiguration,
+    SkillReferenceSupport,
 };
 use warp_graphql::queries::free_available_models::{
     FreeAvailableModels, FreeAvailableModelsInput, FreeAvailableModelsResult,
@@ -137,9 +141,11 @@ use warp_graphql::queries::task_attachments::{
     Task as TaskAttachmentsQuery, TaskInput, TaskResult, TaskVariables,
 };
 use warp_graphql::queries::task_git_credentials::{
-    TaskGitCredentials, TaskGitCredentialsInput, TaskGitCredentialsLegacy,
-    TaskGitCredentialsLegacyInput, TaskGitCredentialsLegacyResult,
-    TaskGitCredentialsLegacyVariables, TaskGitCredentialsResult, TaskGitCredentialsVariables,
+    TaskGitCredential, TaskGitCredentialWithRefreshAfter, TaskGitCredentials,
+    TaskGitCredentialsInput, TaskGitCredentialsLegacy, TaskGitCredentialsLegacyInput,
+    TaskGitCredentialsLegacyResult, TaskGitCredentialsLegacyVariables, TaskGitCredentialsResult,
+    TaskGitCredentialsVariables, TaskGitCredentialsWithRefreshAfter,
+    TaskGitCredentialsWithRefreshAfterResult,
 };
 use warp_graphql::queries::task_restricted_git_credentials::{
     RestrictedTaskGitCredentials, RestrictedTaskGitCredentialsInput,
@@ -148,8 +154,11 @@ use warp_graphql::queries::task_restricted_git_credentials::{
 };
 #[cfg(not(target_family = "wasm"))]
 use warp_graphql::queries::task_secrets::TaskSecretsInput;
+use warp_isolation_platform::IsolationPlatformError;
 use warp_multi_agent_api::{ConversationData, LifecycleEventType};
-use warp_server_client::PresignedDownloadResponse;
+use warp_server_client::auth::UserAuthenticationError;
+use warp_server_client::graphql_helpers::is_auth_rejection;
+use warp_server_client::{HttpStatusError, PresignedDownloadResponse};
 
 use super::ServerApi;
 #[cfg(not(target_family = "wasm"))]
@@ -220,8 +229,121 @@ pub enum TaskGitCredentialsError {
     },
     #[error("{message}")]
     Unstructured { message: String },
-    #[error("Failed to fetch task git credentials")]
+    #[error("{}", format_request_error(.0))]
     Request(#[source] anyhow::Error),
+}
+
+fn format_request_error(error: &anyhow::Error) -> Cow<'static, str> {
+    match sanitized_request_error_category(error) {
+        Some(category) => Cow::Owned(format!("Failed to fetch task git credentials ({category})")),
+        None => Cow::Borrowed("Failed to fetch task git credentials"),
+    }
+}
+
+fn sanitized_request_error_category(error: &anyhow::Error) -> Option<Cow<'static, str>> {
+    // Check typed workload-token, GraphQL, and HTTP/transport errors first so a specific cause
+    // wins over a generic outer context such as access-token acquisition.
+    for cause in error.chain() {
+        if let Some(err) = cause.downcast_ref::<IsolationPlatformError>() {
+            return Some(Cow::Borrowed(match err {
+                IsolationPlatformError::NoIsolationPlatformDetected => {
+                    "no isolation platform detected"
+                }
+                IsolationPlatformError::GenericWorkloadTokenMissing => "workload token missing",
+                IsolationPlatformError::CommandUnavailable { .. } => {
+                    "workload token command unavailable"
+                }
+                IsolationPlatformError::CommandFailed { .. } => "workload token command failed",
+                IsolationPlatformError::Other(_) => "workload token issuance failed",
+            }));
+        }
+        if let Some(err) = cause.downcast_ref::<GraphQLError>() {
+            return Some(match err {
+                GraphQLError::StagingAccessBlocked => Cow::Borrowed("staging access blocked"),
+                GraphQLError::IapChallengeBlocked => Cow::Borrowed("IAP challenge blocked"),
+                GraphQLError::AnonymousSessionRejected => {
+                    Cow::Borrowed("anonymous session rejected")
+                }
+                GraphQLError::HttpError { status, .. } => {
+                    Cow::Owned(format!("HTTP {}", status.as_u16()))
+                }
+                GraphQLError::RequestError(err) => classify_reqwest_request_error(err),
+                GraphQLError::ResponseError(err) => classify_reqwest_response_error(err),
+            });
+        }
+        if let Some(err) = cause.downcast_ref::<HttpStatusError>() {
+            return Some(Cow::Owned(format!("HTTP {}", err.status)));
+        }
+        if let Some(err) = cause.downcast_ref::<reqwest::Error>() {
+            return Some(classify_reqwest_request_error(err));
+        }
+    }
+
+    if is_auth_rejection(error) {
+        return Some(Cow::Borrowed("authentication rejected"));
+    }
+
+    for cause in error.chain() {
+        if cause.downcast_ref::<UserAuthenticationError>().is_some() {
+            return Some(Cow::Borrowed("access token unavailable"));
+        }
+        let message = cause.to_string();
+        if message == "Failed to get access token for GraphQL request"
+            || message == "missing authentication credentials"
+        {
+            return Some(Cow::Borrowed("access token unavailable"));
+        }
+        if message.starts_with("missing response data for ") {
+            return Some(Cow::Borrowed("GraphQL response missing data"));
+        }
+        if message == "Unknown taskGitCredentials response"
+            || message == "Unknown restricted taskGitCredentials response"
+        {
+            return Some(Cow::Borrowed("unknown GraphQL response"));
+        }
+    }
+
+    None
+}
+
+fn classify_reqwest_request_error(err: &reqwest::Error) -> Cow<'static, str> {
+    if err.is_timeout() {
+        return Cow::Borrowed("HTTP request timeout");
+    }
+    #[cfg(not(target_family = "wasm"))]
+    if err.is_connect() {
+        return Cow::Borrowed("HTTP connection error");
+    }
+    #[cfg(not(target_family = "wasm"))]
+    if err.is_redirect() {
+        return Cow::Borrowed("HTTP redirect error");
+    }
+    if err.is_builder() {
+        return Cow::Borrowed("HTTP request build error");
+    }
+    if err.is_body() {
+        return Cow::Borrowed("HTTP request body error");
+    }
+    if err.is_decode() {
+        return Cow::Borrowed("HTTP response decode error");
+    }
+    if let Some(status) = err.status() {
+        return Cow::Owned(format!("HTTP {}", status.as_u16()));
+    }
+    Cow::Borrowed("HTTP transport error")
+}
+
+fn classify_reqwest_response_error(err: &reqwest::Error) -> Cow<'static, str> {
+    if err.is_timeout() {
+        return Cow::Borrowed("HTTP response timeout");
+    }
+    if err.is_decode() {
+        return Cow::Borrowed("HTTP response decode error");
+    }
+    if err.is_body() {
+        return Cow::Borrowed("HTTP response body error");
+    }
+    Cow::Borrowed("HTTP response error")
 }
 
 impl TaskGitCredentialsError {
@@ -844,6 +966,7 @@ pub struct AgentRunClientSetupMetricPayload {
     pub start_ts: DateTime<Utc>,
     pub finish_ts: DateTime<Utc>,
     pub latency_ms: i64,
+    pub monotonic: bool,
     pub is_error: bool,
     /// A bounded, event-specific label for how the step turned out.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -851,7 +974,18 @@ pub struct AgentRunClientSetupMetricPayload {
     /// `acp` or `pty`, when the step belongs to a third-party harness transport.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transport: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mcp_waits: Vec<AgentRunClientMcpWait>,
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AgentRunClientMcpWait {
+    pub installation_id: uuid::Uuid,
+    pub latency_ms: i64,
+    pub required: bool,
+    pub outcome: &'static str,
+}
+
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct AgentRunEnvironmentSnapshotRequest {
     pub captured_at: DateTime<Utc>,
@@ -885,29 +1019,13 @@ impl AgentRunClientEventRequest {
 
     pub fn setup_metric_event(
         event_name: impl Into<String>,
-        start_timestamp: DateTime<Utc>,
-        finish_timestamp: DateTime<Utc>,
-        is_error: bool,
-        outcome: Option<String>,
-        transport: Option<String>,
+        payload: AgentRunClientSetupMetricPayload,
     ) -> Self {
         Self {
             event_uuid: uuid::Uuid::new_v4().to_string(),
             event_name: event_name.into(),
-            timestamp: finish_timestamp,
-            payload: Some(AgentRunClientEventPayload::SetupMetric(
-                AgentRunClientSetupMetricPayload {
-                    start_ts: start_timestamp,
-                    finish_ts: finish_timestamp,
-                    latency_ms: finish_timestamp
-                        .signed_duration_since(start_timestamp)
-                        .num_milliseconds()
-                        .max(0),
-                    is_error,
-                    outcome,
-                    transport,
-                },
-            )),
+            timestamp: payload.finish_ts,
+            payload: Some(AgentRunClientEventPayload::SetupMetric(payload)),
         }
     }
 }
@@ -1174,6 +1292,9 @@ pub struct GitCredential {
     pub email: Option<String>,
     /// The managed git host, such as `"github.com"` or `"gitlab.com"`.
     pub host: String,
+    /// When the server replaces the token, which stops this copy from working. `None` when the
+    /// server does not replace the token on a schedule or does not report the time.
+    pub refresh_after: Option<DateTime<Utc>>,
 }
 
 impl std::fmt::Debug for GitCredential {
@@ -1183,6 +1304,7 @@ impl std::fmt::Debug for GitCredential {
             .field("username_present", &self.username.is_some())
             .field("email_present", &self.email.is_some())
             .field("token_present", &!self.token.is_empty())
+            .field("refresh_after", &self.refresh_after)
             .finish()
     }
 }
@@ -2223,30 +2345,44 @@ impl ServerApi {
         supports_deferred_repositories: bool,
         require_instances: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
-        let build = |supports_code_forge_instances| {
-            ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
-                execution_id: execution_id.to_string().into(),
-                supports_assignment_commands: true,
-                supports_deferred_repositories,
-                supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
-                supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents.is_enabled(),
-                supports_code_forge_instances,
-                secrets_input: TaskSecretsInput {
-                    include_gateway: Some(true),
-                    task_id: task_id.to_string().into(),
-                    workload_token: workload_token.clone(),
+        let mut skill_references = SkillReferenceSupport::AnonymousPublic;
+        let mut supports_code_forge_instances = true;
+        let response = loop {
+            let operation = ExecutionBootstrap::build_with_capabilities(
+                ExecutionBootstrapVariables {
+                    execution_id: execution_id.to_string().into(),
+                    supports_assignment_commands: true,
+                    supports_deferred_repositories,
+                    supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
+                    supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents
+                        .is_enabled(),
+                    supports_code_forge_instances,
+                    secrets_input: TaskSecretsInput {
+                        include_gateway: Some(true),
+                        task_id: task_id.to_string().into(),
+                        workload_token: workload_token.clone(),
+                    },
+                    task_input: TaskInput {
+                        task_id: task_id.to_string().into(),
+                    },
+                    request_context: get_request_context(),
                 },
-                task_input: TaskInput {
-                    task_id: task_id.to_string().into(),
-                },
-                request_context: get_request_context(),
-            })
-        };
-        let response = match self.send_graphql_request(build(true)?, None).await {
-            Err(error) if !require_instances && is_unknown_code_forge_schema_error(&error) => {
-                self.send_graphql_request(build(false)?, None).await?
+                skill_references,
+            )?;
+            match self.send_graphql_request(operation, None).await {
+                Ok(response) => break response,
+                Err(error)
+                    if supports_code_forge_instances
+                        && !require_instances
+                        && is_unknown_code_forge_schema_error(&error) =>
+                {
+                    supports_code_forge_instances = false;
+                }
+                Err(error) => {
+                    skill_references =
+                        skill_reference_fallback(skill_references, &error).ok_or(error)?;
+                }
             }
-            result => result?,
         };
         let (config, attachments) = match response.task {
             BootstrapTaskResult::TaskOutput(output) => (
@@ -2418,6 +2554,52 @@ impl ServerApi {
         Ok(response)
     }
 
+    async fn get_task_git_credentials_with_refresh_after(
+        &self,
+        task_id: String,
+        workload_token: String,
+        accepts_partial_refresh: bool,
+        use_factory_repositories: bool,
+        supports_code_forge_instances: bool,
+    ) -> Result<TaskGitCredentialsResponse, TaskGitCredentialsError> {
+        let variables = TaskGitCredentialsVariables {
+            input: TaskGitCredentialsInput {
+                task_id: cynic::Id::new(task_id),
+                workload_token,
+                accepts_partial_refresh: Some(accepts_partial_refresh),
+                use_factory_repositories: use_factory_repositories.then_some(true),
+                supports_code_forge_instances: supports_code_forge_instances.then_some(true),
+            },
+            request_context: get_request_context(),
+        };
+        let operation = TaskGitCredentialsWithRefreshAfter::build_with_capabilities(variables)
+            .map_err(|error| TaskGitCredentialsError::Request(error.into()))?;
+        let response = self
+            .send_graphql_request(operation, None)
+            .await
+            .map_err(TaskGitCredentialsError::Request)?;
+
+        match response.task_git_credentials {
+            TaskGitCredentialsWithRefreshAfterResult::TaskGitCredentialsOutput(output) => {
+                Ok(TaskGitCredentialsResponse {
+                    credentials: output
+                        .credentials
+                        .into_iter()
+                        .map(into_git_credential_with_refresh_after)
+                        .collect(),
+                    failed_hosts: output.failed_hosts,
+                    removed_hosts: output.removed_hosts.unwrap_or_default(),
+                })
+            }
+            TaskGitCredentialsWithRefreshAfterResult::UserFacingError(error) => {
+                Err(TaskGitCredentialsError::from_user_facing(error))
+            }
+            TaskGitCredentialsWithRefreshAfterResult::Unknown => Err(
+                TaskGitCredentialsError::Request(anyhow!("Unknown taskGitCredentials response")),
+            ),
+        }
+    }
+
     async fn get_task_git_credentials_current(
         &self,
         task_id: String,
@@ -2494,6 +2676,7 @@ impl ServerApi {
                             email: credential.email,
                             host: credential.host,
                             code_forge: None,
+                            refresh_after: None,
                         })
                         .collect(),
                     failed_hosts: Vec::new(),
@@ -2510,8 +2693,19 @@ impl ServerApi {
     }
 }
 
-pub(super) fn into_git_credential(
-    credential: warp_graphql::queries::task_git_credentials::TaskGitCredential,
+pub(super) fn into_git_credential(credential: TaskGitCredential) -> GitCredential {
+    GitCredential {
+        code_forge: credential.code_forge.map(credential_forge),
+        token: credential.token,
+        username: credential.username,
+        email: credential.email,
+        host: credential.host,
+        refresh_after: None,
+    }
+}
+
+fn into_git_credential_with_refresh_after(
+    credential: TaskGitCredentialWithRefreshAfter,
 ) -> GitCredential {
     GitCredential {
         code_forge: credential.code_forge.map(credential_forge),
@@ -2519,6 +2713,40 @@ pub(super) fn into_git_credential(
         username: credential.username,
         email: credential.email,
         host: credential.host,
+        refresh_after: credential.refresh_after.map(|time| time.utc()),
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn skill_reference_fallback(
+    current: SkillReferenceSupport,
+    error: &anyhow::Error,
+) -> Option<SkillReferenceSupport> {
+    let fallback =
+        |message: &str| {
+            if current != SkillReferenceSupport::None && message.contains(
+            "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"",
+        ) {
+            Some(SkillReferenceSupport::None)
+        } else if current == SkillReferenceSupport::AnonymousPublic && message.contains(
+            "Cannot query field \"anonymousPublic\" on type \"FactoryImportedSkillReference\"",
+        ) {
+            Some(SkillReferenceSupport::Imports)
+        } else {
+            None
+        }
+        };
+    match error.downcast_ref::<GraphQLError>() {
+        Some(GraphQLError::HttpError {
+            status: http::StatusCode::UNPROCESSABLE_ENTITY | http::StatusCode::BAD_REQUEST,
+            body,
+        }) => serde_json::from_str::<cynic::GraphQlResponse<serde_json::Value>>(body)
+            .ok()?
+            .errors?
+            .iter()
+            .find_map(|error| fallback(&error.message)),
+        Some(_) => None,
+        None => fallback(&error.to_string()),
     }
 }
 
@@ -2546,9 +2774,10 @@ fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bo
         return false;
     };
     let message = error.to_string();
-    let names_partial_refresh_field =
-        message.contains("failedHosts") || message.contains("acceptsPartialRefresh");
-    names_partial_refresh_field
+    let names_unknown_member = message.contains("failedHosts")
+        || message.contains("acceptsPartialRefresh")
+        || message.contains("refreshAfter");
+    names_unknown_member
         && (message.contains("Cannot query field")
             || message.contains("Unknown argument")
             || message.contains("is not defined by type"))
@@ -3774,6 +4003,39 @@ impl AIClient for ServerApi {
         accepts_partial_refresh: bool,
         use_factory_repositories: bool,
     ) -> Result<TaskGitCredentialsResponse, TaskGitCredentialsError> {
+        let refresh_after_response = match self
+            .get_task_git_credentials_with_refresh_after(
+                task_id.clone(),
+                workload_token.clone(),
+                accepts_partial_refresh,
+                use_factory_repositories,
+                true,
+            )
+            .await
+        {
+            Err(TaskGitCredentialsError::Request(error))
+                if is_unknown_code_forge_schema_error(&error) =>
+            {
+                self.get_task_git_credentials_with_refresh_after(
+                    task_id.clone(),
+                    workload_token.clone(),
+                    accepts_partial_refresh,
+                    use_factory_repositories,
+                    false,
+                )
+                .await
+            }
+            response => response,
+        };
+        match refresh_after_response {
+            Ok(response) => return Ok(response),
+            Err(error) if is_unknown_git_credential_schema_error(&error) => {
+                log::info!(
+                    "taskGitCredentials refreshAfter is unavailable; falling back to the fixed refresh interval"
+                );
+            }
+            Err(error) => return Err(error),
+        }
         let response = self
             .get_task_git_credentials_current(
                 task_id.clone(),
@@ -4520,6 +4782,7 @@ fn convert_harness(harness: warp_graphql::ai::AgentHarness) -> AIAgentHarness {
         warp_graphql::ai::AgentHarness::ClaudeCode => AIAgentHarness::ClaudeCode,
         warp_graphql::ai::AgentHarness::Gemini => AIAgentHarness::Gemini,
         warp_graphql::ai::AgentHarness::Pi => AIAgentHarness::Pi,
+        warp_graphql::ai::AgentHarness::Antigravity => AIAgentHarness::Antigravity,
         warp_graphql::ai::AgentHarness::Codex => AIAgentHarness::Codex,
         warp_graphql::ai::AgentHarness::Other(value) => {
             report_error!(

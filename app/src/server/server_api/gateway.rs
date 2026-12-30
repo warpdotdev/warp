@@ -27,6 +27,7 @@ pub(crate) struct ResolvedGateway {
     pub protocol: GatewayProtocol,
     pub base_url: String,
     pub model: String,
+    pub reasoning_effort: Option<String>,
     pub credential: GatewayCredential,
 }
 
@@ -101,6 +102,7 @@ impl TryFrom<warp_graphql::queries::task_secrets::TaskGatewayConfiguration> for 
             protocol,
             base_url: value.base_url,
             model: value.model,
+            reasoning_effort: value.reasoning_effort,
             credential: GatewayCredential::ApiKey {
                 api_key: value.credential.api_key,
             },

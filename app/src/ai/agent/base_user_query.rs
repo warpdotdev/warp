@@ -150,10 +150,15 @@ impl BaseUserQuery {
     }
 
     /// Formats this query's identity for a third-party model without changing CLI controls.
-    pub(crate) fn format_third_party_prompt(&self, prompt: &str) -> String {
+    pub(crate) fn format_third_party_prompt(
+        &self,
+        prompt: &str,
+        commit_attribution: bool,
+    ) -> String {
         let prompt = self.query().unwrap_or(prompt);
         let trimmed = prompt.trim_start();
-        if trimmed.is_empty()
+        if !commit_attribution
+            || trimmed.is_empty()
             || trimmed.starts_with(['/', '!', '&'])
             || prompt
                 .chars()

@@ -56,18 +56,13 @@ pub fn prepare_conversation_block_restoration(
     conversation: &AIConversation,
     terminal_model: &mut TerminalModel,
 ) -> ConversationBlockRestorationPlan {
-    let first_restored_command = terminal_model.block_list().active_block_index();
+    let first_restored_command = BlockIndex::from(terminal_model.block_list().blocks().len());
     let serialized_items = conversation.to_serialized_blocklist_items();
-    if !serialized_items.is_empty() {
-        let block_list = terminal_model.block_list_mut();
-        for item in &serialized_items {
-            match item {
-                SerializedBlockListItem::Command { block } => {
-                    block_list.insert_restored_block(block);
-                }
-            }
-        }
-    }
+    terminal_model
+        .block_list_mut()
+        .insert_restored_blocks(serialized_items.iter().map(|item| match item {
+            SerializedBlockListItem::Command { block } => block.as_ref(),
+        }));
 
     let exchanges = exchanges_for_blocklist(conversation);
     let command_block_indices = command_block_indices_for_exchanges(

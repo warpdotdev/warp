@@ -102,6 +102,7 @@ fn test_skill() -> api::Skill {
             provider: Some(api::skill_descriptor::Provider {
                 r#type: Some(api::skill_descriptor::provider::Type::Warp(())),
             }),
+            referenced_source: None,
         }),
         content: Some(api::FileContent {
             file_path: "/tmp/test-skill.md".to_string(),

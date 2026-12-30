@@ -64,19 +64,27 @@ fn assignment_command_failure_redacts_command_and_output() {
 }
 
 #[test]
-fn assignment_shell_exit_redacts_command() {
+fn assignment_shell_exit_redacts_command_and_output() {
     let error = super::ShellCommandKind::Assignment.classify_error(
         PrepareEnvironmentError::TerminalDriver {
             source: AgentDriverError::SetupCommandExitedShell {
                 command: "exit # AKIAIOSFODNN7EXAMPLE".into(),
+                output: Some("  fatal: https://user:secret@example.com/repo.git  ".into()),
             },
         },
     );
-    assert!(matches!(
-        &error,
-        PrepareEnvironmentError::AssignmentCommandExitedShell { .. }
-    ));
+    match &error {
+        PrepareEnvironmentError::AssignmentCommandExitedShell { command, output } => {
+            assert!(!command.contains("AKIAIOSFODNN7EXAMPLE"));
+            assert_eq!(
+                output.as_deref(),
+                Some("fatal: https://***@example.com/repo.git")
+            );
+        }
+        other => panic!("expected AssignmentCommandExitedShell, got {other:?}"),
+    }
     assert!(!format!("{error:?}").contains("AKIAIOSFODNN7EXAMPLE"));
+    assert!(!format!("{error:?}").contains("user:secret"));
 }
 
 #[test]
@@ -235,10 +243,12 @@ fn clone_retry_retains_identity_for_other_failed_forges() {
     batch.repositories[1].source.code_forge = RepositoryForge::GitLab;
     let github = CloneFailureCredentialIdentity {
         host: "github.com".to_owned(),
+        checkout_name: None,
         username: Some("github-user".to_owned()),
     };
     let gitlab = CloneFailureCredentialIdentity {
         host: "gitlab.com".to_owned(),
+        checkout_name: None,
         username: Some("gitlab-user".to_owned()),
     };
     let mut first = checkout_result(vec![
@@ -258,6 +268,7 @@ fn clone_retry_retains_identity_for_other_failed_forges() {
         author: None,
         credentials: vec![CloneFailureCredentialIdentity {
             host: "gitlab.com".to_owned(),
+            checkout_name: None,
             username: None,
         }],
     });
@@ -669,6 +680,7 @@ fn head_probe_timeout_preserves_later_snapshot_repositories() {
         remove_origins_only: false,
         fail_if_target_exists: false,
         legacy_preparation: false,
+        managed_azure_devops_credentials: false,
     };
     fs::write(&args.requests_file, serde_json::to_vec(&batch).unwrap()).unwrap();
 
@@ -727,8 +739,10 @@ fn checkout_batch<const COUNT: usize>(checkout_names: [&str; COUNT]) -> Checkout
         repositories: checkout_names
             .into_iter()
             .map(|checkout_name| CheckoutRequest {
+                anonymous_public: false,
                 expected_sha: None,
                 remove_origin: false,
+                reuse_objects_from: None,
 
                 source: RepositoryIdentity {
                     git_host: None,
@@ -769,6 +783,7 @@ fn setup_deadline_preserves_shell_exit_error() {
         ready(Err(PrepareEnvironmentError::TerminalDriver {
             source: AgentDriverError::SetupCommandExitedShell {
                 command: "./setup.sh".to_string(),
+                output: None,
             },
         })),
         pending::<()>(),
@@ -1641,6 +1656,7 @@ fn checkout_helper_quotes_paths_without_embedding_repository_payloads() {
             Path::new("/private/a path/report.json"),
             true,
             false,
+            false,
             shell,
         );
         assert!(command.contains("environment-checkout --requests-file"));
@@ -1666,6 +1682,7 @@ fn checkout_helper_renders_a_posix_command_without_a_pipeline() {
         Path::new("/private/a path/report.json"),
         false,
         false,
+        false,
         ShellType::Bash,
     );
     assert_eq!(
@@ -1687,11 +1704,12 @@ fn checkout_helper_pipes_into_the_host_under_powershell() {
         Path::new(r"C:\Temp\oz x\report.json"),
         false,
         false,
+        true,
         ShellType::PowerShell,
     );
     assert_eq!(
         command,
-        r"& 'C:\Program Files\Warp\warp.exe' environment-checkout --requests-file 'C:\Temp\oz x\requests.json' --report-file 'C:\Temp\oz x\report.json' | Out-Host"
+        r"& 'C:\Program Files\Warp\warp.exe' environment-checkout --requests-file 'C:\Temp\oz x\requests.json' --report-file 'C:\Temp\oz x\report.json' --managed-azure-devops-credentials | Out-Host"
     );
 }
 
@@ -1710,6 +1728,7 @@ fn only_skill_source_checkouts_run_under_legacy_preparation() {
                 Path::new("/report.json"),
                 false,
                 skill_sources,
+                false,
                 shell,
             );
             let command = command.strip_suffix(" | Out-Host").unwrap_or(&command);

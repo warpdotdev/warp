@@ -66,6 +66,7 @@ pub enum SlashCommandKind {
     Voice,
     NaturalLanguageDetection,
     Theme,
+    Iap,
     Exit,
     Logout,
     CreateEnvironment,

@@ -5,6 +5,11 @@ edition = "2024"
 publish.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "serve-wasm"
+path = "src/main.rs"
+test = false
+
 [dependencies]
 axum.workspace = true
 clap = { workspace = true, features = ["derive"] }

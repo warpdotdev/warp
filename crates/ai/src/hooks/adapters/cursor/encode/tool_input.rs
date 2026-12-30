@@ -279,6 +279,7 @@ pub(super) fn tool_input(action: &AIAgentActionType, envelope: &HookEnvelope) ->
             insert_some(&mut fields, "window", window.as_ref());
             Value::Object(fields)
         }
+        AIAgentActionType::Narrate { text } => json!({ "text": text }),
         AIAgentActionType::StopRecording {
             recording_id,
             should_persist,
@@ -382,6 +383,7 @@ pub(super) fn mcp_server_id(action: &AIAgentActionType) -> Option<Uuid> {
         | AIAgentActionType::InsertCodeReviewComments { .. }
         | AIAgentActionType::RequestComputerUse(_)
         | AIAgentActionType::StartRecording { .. }
+        | AIAgentActionType::Narrate { .. }
         | AIAgentActionType::StopRecording { .. }
         | AIAgentActionType::ReadSkill(_)
         | AIAgentActionType::FetchConversation { .. }

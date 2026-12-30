@@ -11,9 +11,14 @@ pub enum ManagedSecretType {
     AwsEcrCredential,
     DockerRegistry,
     Dotenvx,
+    IntegrationAppCredential,
     OpenaiApiKey,
     LlmProviderApiKey,
     RawValue,
+    /// Absorbs types added by newer servers so one unfamiliar secret doesn't fail a whole list
+    /// response. cynic refuses to serialize it, so it can't be sent back.
+    #[cynic(fallback)]
+    Unknown,
 }
 
 impl ManagedSecretType {
@@ -26,9 +31,12 @@ impl ManagedSecretType {
             ManagedSecretType::AwsEcrCredential => "aws_ecr_credential",
             ManagedSecretType::DockerRegistry => "docker_registry",
             ManagedSecretType::Dotenvx => "dotenvx",
+            ManagedSecretType::IntegrationAppCredential => "integration_app_credential",
             ManagedSecretType::OpenaiApiKey => "openai_api_key",
             ManagedSecretType::LlmProviderApiKey => "llm_provider_api_key",
             ManagedSecretType::RawValue => "raw_value",
+            // No secret value maps to this type, so nothing is ever encrypted under it.
+            ManagedSecretType::Unknown => "unknown",
         }
     }
 }

@@ -40,6 +40,12 @@ fn configuration_refresh_rejects_changed_identity_deadline_or_credential_scope()
     assert!(validate_configuration_refresh(&expected, &refreshed).is_err());
 }
 
+fn preparation_config() -> PrewarmedSandboxConfiguration {
+    let mut config = parse_configuration();
+    config.git_credentials.clear();
+    config
+}
+
 #[test]
 fn unsupported_deferred_preparation_fails_before_workspace_setup() {
     App::test((), |mut app| async move {
@@ -51,7 +57,7 @@ fn unsupported_deferred_preparation_fails_before_workspace_setup() {
         );
         let error = prepare(
             &foreground,
-            parse_configuration(),
+            preparation_config(),
             false,
             false,
             &setup_events,
@@ -77,7 +83,7 @@ fn preparation_validates_the_workspace_before_metadata_access() {
             Arc::new(MockAIClient::new()),
             app.background_executor(),
         );
-        let mut claude = parse_configuration();
+        let mut claude = preparation_config();
         claude.preparation.harness = "claude".into();
         claude.preparation.factory_skill_dirs = vec!["../outside".into()];
         let error = prepare(&foreground, claude, false, true, &setup_events, None)
@@ -92,7 +98,7 @@ fn preparation_validates_the_workspace_before_metadata_access() {
             "Execution skill directory must stay within the working directory"
         );
 
-        let mut codex = parse_configuration();
+        let mut codex = preparation_config();
         codex.preparation.harness = "codex".into();
         codex.preparation.factory_skill_dirs = vec!["../outside".into()];
         let error = prepare(&foreground, codex, false, true, &setup_events, None)
@@ -118,21 +124,21 @@ fn invalid_preparation_inputs_fail_before_driver_creation_or_metadata_access() {
             Arc::new(MockAIClient::new()),
             app.background_executor(),
         );
-        let mut unknown_harness = parse_configuration();
+        let mut unknown_harness = preparation_config();
         unknown_harness.preparation.harness = "not-a-harness".to_string();
-        let mut escaping_skills = parse_configuration();
+        let mut escaping_skills = preparation_config();
         escaping_skills.preparation.factory_skill_dirs = vec!["../outside".to_string()];
-        let mut duplicate_repository = parse_configuration();
+        let mut duplicate_repository = preparation_config();
         duplicate_repository
             .preparation
             .repositories
             .push(duplicate_repository.preparation.repositories[0].clone());
-        let mut invalid_mcp = parse_configuration();
+        let mut invalid_mcp = preparation_config();
         invalid_mcp.preparation.mcp_servers =
             serde_json::from_value(serde_json::json!({"invalid": {"url": 4}})).unwrap();
-        let mut unknown_repository = parse_configuration();
+        let mut unknown_repository = preparation_config();
         unknown_repository.preparation.repositories[0].forge = ConfigCodeForge::Unknown;
-        let mut unknown_deferred_repository = parse_configuration();
+        let mut unknown_deferred_repository = preparation_config();
         unknown_deferred_repository
             .preparation
             .deferred_repositories[0]
@@ -171,7 +177,7 @@ fn skill_checkout_collisions_fail_before_cloning_or_metadata_access() {
             vec!["another-org/warp:review"],
             vec!["first-org/tools:review", "second-org/tools:review"],
         ] {
-            let mut config = parse_configuration();
+            let mut config = preparation_config();
             config.preparation.skills = specs.into_iter().map(str::to_owned).collect();
             let error = prepare(&foreground, config, true, true, &setup_events, None)
                 .await
@@ -218,7 +224,7 @@ fn global_skill_checkout_collisions_fail_before_cloning_or_metadata_access() {
                     ..User::test()
                 }));
             });
-            let mut config = parse_configuration();
+            let mut config = preparation_config();
             config.preparation.skills = configured.into_iter().map(str::to_owned).collect();
             let error = prepare(&foreground, config, true, true, &setup_events, None)
                 .await

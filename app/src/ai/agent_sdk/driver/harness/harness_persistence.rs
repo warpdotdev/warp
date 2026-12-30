@@ -5,6 +5,7 @@ use std::time::Duration;
 use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Error, Result, anyhow};
 use warp_errors::report_if_error;
+use warp_harness_usage::api::HarnessSessionOrigin;
 use warpui::ModelSpawner;
 use warpui::r#async::executor::Background;
 
@@ -50,6 +51,13 @@ impl PersistenceOutcome {
         }
     }
 
+    pub(super) fn with_usage(result: Result<()>, usage: UploadedTranscriptUsage) -> Self {
+        Self {
+            result,
+            uploaded_usage: Some(usage),
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn into_result(self) -> Result<()> {
         self.result
@@ -80,6 +88,10 @@ impl HarnessPersistence {
         // Usage reporting is enabled only when startup supplied both a task and an
         // execution-bound server capability. Transcript and block persistence remain enabled.
         self.usage.initialize(client, task_id, capability);
+    }
+
+    pub(super) fn set_session_origin(&self, origin: HarnessSessionOrigin) {
+        self.usage.set_session_origin(origin);
     }
 
     pub(super) fn is_reporting_enabled(&self) -> bool {

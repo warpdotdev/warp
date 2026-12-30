@@ -507,8 +507,19 @@ pub(crate) fn build_overlay_ass(
     source_duration: Duration,
     frame_rate: u32,
 ) -> String {
-    let (width, height) = dimensions;
     let segments = build_keep_segments(entries, source_duration, frame_rate);
+    build_overlay_ass_for_segments(entries, dimensions, source_duration, frame_rate, &segments)
+}
+
+#[cfg(any(linux, windows, test))]
+pub(crate) fn build_overlay_ass_for_segments(
+    entries: &[ActionLogEntry],
+    dimensions: (u32, u32),
+    source_duration: Duration,
+    frame_rate: u32,
+    segments: &[KeepSegment],
+) -> String {
+    let (width, height) = dimensions;
     let frame = frame_duration(frame_rate);
 
     let mut script = String::new();
@@ -550,7 +561,7 @@ pub(crate) fn build_overlay_ass(
                 Some(interval) => interval,
                 None => continue,
             };
-        let Some((out_start, out_end)) = remap_source_interval(start, finish, &segments) else {
+        let Some((out_start, out_end)) = remap_source_interval(start, finish, segments) else {
             continue;
         };
 
@@ -582,11 +593,11 @@ pub(crate) fn build_overlay_ass(
     // classified once, so a drag split across `UseComputer` calls renders one
     // continuous trail rather than a per-entry held press plus stray moves.
     let stream = flatten_pointer_events(&ordered);
-    append_recording_pointer_dialogues(&mut script, &stream, &segments, width, height);
+    append_recording_pointer_dialogues(&mut script, &stream, segments, width, height);
     // The synthetic cursor is drawn above everything else: the capture
     // composites no real cursor (see `append_cursor_dialogues`), so this pass
     // is the artifact's only visible pointer.
-    append_cursor_dialogues(&mut script, &stream, &segments, width, height);
+    append_cursor_dialogues(&mut script, &stream, segments, width, height);
     script
 }
 

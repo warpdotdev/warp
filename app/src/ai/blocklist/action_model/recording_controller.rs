@@ -186,6 +186,20 @@ impl RecordingController {
         }
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn narrate(
+        &mut self,
+        conversation_id: AIConversationId,
+        text: &str,
+    ) -> Result<(), &'static str> {
+        if let RecordingState::Active(recording) = &mut self.state
+            && recording.conversation_id == conversation_id
+        {
+            return recording.action_log.narrate(&mut recording.handle, text);
+        }
+        Err("No recording is in progress.")
+    }
+
     /// Begins an in-flight `UseComputer` action group for the owning conversation, recording the
     /// group's start offset and labels. Returns the `PointerSink` the call's actor reports its
     /// pointer events to. A pointer-only group is begun with empty labels; wait-only/no-op calls

@@ -156,6 +156,7 @@ pub(super) enum CliTelemetryEvent {
     FederateIssueGcpToken,
     /// Executing `warp harness-support ping`
     HarnessSupportPing,
+    HarnessSupportNarration,
     /// Executing `warp harness-support report-artifact`
     HarnessSupportReportArtifact {
         artifact_type: &'static str,
@@ -271,7 +272,9 @@ impl TelemetryEvent for CliTelemetryEvent {
             CliTelemetryEvent::SecretList => None,
             CliTelemetryEvent::FederateIssueToken => None,
             CliTelemetryEvent::FederateIssueGcpToken => None,
-            CliTelemetryEvent::HarnessSupportPing => None,
+            CliTelemetryEvent::HarnessSupportPing | CliTelemetryEvent::HarnessSupportNarration => {
+                None
+            }
             CliTelemetryEvent::HarnessSupportReportArtifact { artifact_type } => {
                 Some(json!({ "artifact_type": artifact_type }))
             }
@@ -401,6 +404,9 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             CliTelemetryEventDiscriminants::FederateIssueToken => "CLI.Execute.Federate.IssueToken",
             CliTelemetryEventDiscriminants::FederateIssueGcpToken => {
                 "CLI.Execute.Federate.IssueGcpToken"
+            }
+            CliTelemetryEventDiscriminants::HarnessSupportNarration => {
+                "CLI.Execute.HarnessSupport.Narration"
             }
             CliTelemetryEventDiscriminants::HarnessSupportPing => "CLI.Execute.HarnessSupport.Ping",
             CliTelemetryEventDiscriminants::HarnessSupportReportArtifact => {
@@ -579,6 +585,9 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             CliTelemetryEventDiscriminants::FederateIssueGcpToken => {
                 "Issued a GCP federated identity token from the Warp CLI"
             }
+            CliTelemetryEventDiscriminants::HarnessSupportNarration => {
+                "Requested recording narration via harness-support"
+            }
             CliTelemetryEventDiscriminants::HarnessSupportPing => {
                 "Pinged harness-support from the Warp CLI"
             }
@@ -616,6 +625,7 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
                 EnablementState::Flag(FeatureFlag::OzIdentityFederation)
             }
             Self::HarnessSupportPing
+            | Self::HarnessSupportNarration
             | Self::HarnessSupportReportArtifact
             | Self::HarnessSupportNotifyUser
             | Self::HarnessSupportWaitForEvents

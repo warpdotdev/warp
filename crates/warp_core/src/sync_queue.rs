@@ -317,14 +317,23 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
     /// causing receivers to resolve to `Err(Canceled)`. The currently executing task
     /// (if any) is aborted via its `AbortHandle`.
     pub fn cancel_all(&self) {
-        // Abort the currently executing task, if any.
-        if let Some(handle) = self.active_task_handle.lock().unwrap().take() {
-            handle.abort();
-        }
+        // Clear pending tasks and take the active handle under the same lock order as
+        // process_queue so aborting the active task cannot wake the worker to dequeue a
+        // queued task before task_map is cleared.
+        let (pending, active_handle) = {
+            let mut task_map = self.task_map.lock().unwrap();
+            let handle = self.active_task_handle.lock().unwrap().take();
+            (std::mem::take(&mut *task_map), handle)
+        };
 
         // Drain all pending tasks from the map. Dropping the QueuedTask entries
         // drops their oneshot senders, signaling cancellation to receivers.
-        self.task_map.lock().unwrap().clear();
+        drop(pending);
+
+        // Abort the currently executing task, if any.
+        if let Some(handle) = active_handle {
+            handle.abort();
+        }
     }
 
     async fn retry_with_backoff<Fut>(
@@ -369,19 +378,24 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
         broadcast_sender: Option<BroadcastSender<BroadcastResult<T>>>,
     ) {
         while let Some(task_id) = receiver.next().await {
-            // Remove the task from the map. If it's missing, it was cancelled.
-            let Some(mut queued_task) = task_map.lock().unwrap().remove(&task_id) else {
-                continue;
-            };
-
-            let retry_options = queued_task.retry_options;
-            let rate_limit_config = rate_limit_config.clone();
-
             // Wrap the task in Abortable so cancel_all can abort it.
             // Rate limiting is inside the abortable so cancellation also
             // interrupts a task waiting for a rate-limit token.
             let (abort_handle, abort_registration) = AbortHandle::new_pair();
-            *active_task_handle.lock().unwrap() = Some(abort_handle);
+
+            // Remove the task from the map and register its abort handle atomically with
+            // respect to cancel_all so a dequeued task cannot miss cancellation.
+            let mut queued_task = {
+                let mut map = task_map.lock().unwrap();
+                let Some(queued_task) = map.remove(&task_id) else {
+                    continue;
+                };
+                *active_task_handle.lock().unwrap() = Some(abort_handle);
+                queued_task
+            };
+
+            let retry_options = queued_task.retry_options;
+            let rate_limit_config = rate_limit_config.clone();
 
             let abortable_result = Abortable::new(
                 async {

@@ -1719,6 +1719,22 @@ pub(crate) fn convert_tool_call_result_to_input(
                 context,
             })
         }
+        Some(ToolCallResultType::Narrate(result)) => {
+            use ai::agent::action_result::NarrateResult;
+            use api::narrate_result::Result as Wire;
+            let cue = match result.result.as_ref()? {
+                Wire::Success(_) => NarrateResult::Recorded,
+                Wire::Error(error) => NarrateResult::Error(error.message.clone()),
+            };
+            Some(AIAgentInput::ActionResult {
+                result: AIAgentActionResult {
+                    id: tool_call_id.into(),
+                    task_id: task_id.clone(),
+                    result: AIAgentActionResultType::Narrate(cue),
+                },
+                context,
+            })
+        }
         Some(ToolCallResultType::StopRecording(result)) => {
             let stop_result = match &result.result {
                 Some(api::stop_recording_result::Result::Success(success)) => {
@@ -1902,6 +1918,9 @@ fn create_cancelled_result_for_tool_call(
         }
         ToolType::StartRecording(_) => {
             AIAgentActionResultType::StartRecording(StartRecordingResult::Cancelled)
+        }
+        ToolType::Narrate(_) => {
+            AIAgentActionResultType::Narrate(ai::agent::action_result::NarrateResult::Cancelled)
         }
         ToolType::StopRecording(_) => {
             AIAgentActionResultType::StopRecording(StopRecordingResult::Cancelled)

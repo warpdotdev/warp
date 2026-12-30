@@ -234,6 +234,19 @@ enum StepResult {
 }
 
 impl TestDriver {
+    /// Evaluates the test's `should_run_test` predicate before booting the full
+    /// application. If it returns `false`, cleans up setup state and returns
+    /// `false`; if `true`, caches the result so the predicate is not run twice.
+    pub fn check_should_run_or_cleanup(&mut self) -> bool {
+        if (self.should_run_test)() {
+            self.should_run_test = Box::new(|| true);
+            true
+        } else {
+            self.cleanup();
+            false
+        }
+    }
+
     /// Executes the test steps, performing assertions against application state,
     /// and then cleans up test-only state as necessary.
     ///
@@ -453,10 +466,15 @@ impl TestDriver {
     async fn finalize_recording(&self, step_data_map: &mut StepDataMap) {
         #[cfg(feature = "integration_tests")]
         {
-            if let Some(recorder) = video_recorder::get_recorder(step_data_map) {
-                recorder.stop_capture_loop();
+            let was_recording =
+                video_recorder::get_recorder(step_data_map).is_some_and(|recorder| {
+                    let active = recorder.is_recording() || recorder.frame_count() > 0;
+                    recorder.stop_capture_loop();
+                    active
+                });
+            if was_recording {
+                Timer::at(Instant::now() + std::time::Duration::from_millis(50)).await;
             }
-            Timer::at(Instant::now() + std::time::Duration::from_millis(50)).await;
         }
 
         let artifacts_dir =

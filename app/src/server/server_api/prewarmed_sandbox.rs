@@ -124,6 +124,10 @@ fn control_request(
             .headers_mut()
             .insert(http::HeaderName::from_bytes(name.as_bytes())?, value);
     }
+    request.headers_mut().insert(
+        "x-warp-supports-hosted-skill-references",
+        HeaderValue::from_static("true"),
+    );
     Ok(request)
 }
 
@@ -206,7 +210,7 @@ impl TryFrom<GraphqlConfiguration> for PrewarmedSandboxConfiguration {
             Some(_) => bail!("Unsupported standby credential renewal contract"),
         };
         let assignment_margin = match config.standby_assignment_margin_seconds {
-            Some(seconds @ (120 | 300)) => Duration::from_secs(seconds as u64),
+            Some(seconds @ 1..=300) => Duration::from_secs(seconds as u64),
             None if !standby_renewal => Duration::from_secs(300),
             _ => bail!("Invalid standby assignment safety margin"),
         };

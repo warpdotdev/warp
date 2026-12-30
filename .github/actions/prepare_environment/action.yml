@@ -139,10 +139,13 @@ runs:
           # Try to install warp-channel-config but don't complain if it cannot
           # be installed.
           ./script/install_channel_config || true
-          if ${{ inputs.install_release_deps == 'true' }}; then
-            ./script/install_cargo_release_deps
+          if ${{ inputs.install_test_deps == 'true' }}; then
+            ./script/macos/install_test_deps
+          elif ${{ inputs.install_release_deps == 'true' }}; then
+            ./script/macos/install_build_deps
+            ./script/install_cargo_release_deps --no-build-deps
           else
-            ./script/install_cargo_build_deps
+            ./script/macos/install_build_deps
           fi
         elif ${{ inputs.target_os == 'linux' }}; then
           # Update the apt cache before installing dependencies - it can be slow, so the install scripts
@@ -174,37 +177,18 @@ runs:
 
 
     - name: Install protoc for generating rust bindings of protobuf APIs
+      if: ${{ inputs.target_os == 'windows' }}
       id: install_protoc
       # Install protoc for generating rust bindings of protobuf APIs.
+      # Linux and macOS install protoc in their respective install_build_deps scripts.
       uses: ConorMacBride/install-package@3e7ad059e07782ee54fa35f827df52aae0626f30 # v1
-      # Don't fail the job here so the Windows (winget) and macOS (brew) fallbacks
-      # below have a chance to run.
+      # Don't fail the job here so the Windows (winget) fallback below has a chance to run.
       continue-on-error: true
       with:
-        brew: protobuf
         choco: protoc
 
     - name: Install protoc via winget (fallback for Windows)
       if: ${{ inputs.target_os == 'windows' && steps.install_protoc.outcome == 'failure' }}
       shell: pwsh
       run: winget install Google.Protobuf
-
-    - name: Install protoc via brew without index update (fallback for macOS)
-      if: ${{ inputs.target_os == 'macos' && steps.install_protoc.outcome == 'failure' }}
-      shell: bash
-      # The install-package action runs `brew update` first, whose fetch of the
-      # formula index from the formulae.brew.sh CDN intermittently times out and
-      # fails the step before `brew install` ever runs. Retry the install
-      # directly, skipping the index refresh: the runner image ships with a
-      # cached index that is at most days old, which is fine for protoc. A real
-      # install failure still fails this step and the job.
-      run: HOMEBREW_NO_AUTO_UPDATE=1 brew install protobuf
-
-    - name: Fail if protoc install did not succeed
-      # Windows and macOS surface failures via their fallback steps above.
-      if: ${{ inputs.target_os != 'windows' && inputs.target_os != 'macos' && steps.install_protoc.outcome == 'failure' }}
-      shell: bash
-      run: |
-        echo "::error::protoc install step failed on ${{ inputs.target_os }}"
-        exit 1
 

@@ -1,5 +1,14 @@
-#!/bin/sh
+#!/usr/bin/env bash
 #
-# Installs macOS-specific build dependencies required to build Warp.
+# Install all dependencies required to build Warp on macOS.
+
+set -e
 
 xcodebuild -downloadComponent MetalToolchain
+
+# Install protoc for generating Rust bindings of protobuf APIs without refreshing
+# Homebrew's index (runner images ship with a recent cached index, and skipping
+# `brew update` avoids both CDN timeouts and the macOS runner lockf regression).
+HOMEBREW_NO_AUTO_UPDATE=1 brew install protobuf
+
+"$PWD"/script/install_cargo_build_deps

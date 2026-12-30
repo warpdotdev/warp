@@ -1,6 +1,6 @@
 use super::{
     ExitEscalation, ExitEscalationAction, ExitEscalationEvent, ExitEscalationPhase,
-    driver_result_after_harness_run,
+    GracefulExitStrategy, driver_result_after_harness_run,
 };
 use crate::ai::agent_sdk::driver::AgentDriverError;
 
@@ -12,7 +12,7 @@ const SHUTDOWN_AWAITING_INPUT: ExitEscalationEvent = ExitEscalationEvent::Shutdo
 };
 
 fn actions_for(events: &[ExitEscalationEvent]) -> (ExitEscalation, Vec<ExitEscalationAction>) {
-    let mut escalation = ExitEscalation::new();
+    let mut escalation = ExitEscalation::new(GracefulExitStrategy::FollowupThenForceKill);
     let actions = events
         .iter()
         .copied()
@@ -71,6 +71,28 @@ fn force_kill_completes_the_ladder_after_the_second_deadline() {
 }
 
 #[test]
+fn wait_then_interrupt_spends_the_full_exit_budget_before_its_only_fallback() {
+    let legacy = ExitEscalation::new(GracefulExitStrategy::FollowupThenForceKill);
+    let mut wait_then_interrupt = ExitEscalation::new(GracefulExitStrategy::WaitThenInterrupt);
+    assert_eq!(
+        wait_then_interrupt.on_event(SHUTDOWN),
+        ExitEscalationAction::SendExit
+    );
+    assert_eq!(
+        wait_then_interrupt.followup_delay(),
+        legacy.followup_delay() + super::FORCE_KILL_DELAY
+    );
+    assert_eq!(
+        wait_then_interrupt.on_event(ExitEscalationEvent::FollowupDeadlineElapsed),
+        ExitEscalationAction::SendFollowupAndFinish
+    );
+    assert_eq!(
+        wait_then_interrupt.on_event(ExitEscalationEvent::ForceKillDeadlineElapsed),
+        ExitEscalationAction::Ignore
+    );
+}
+
+#[test]
 fn scanner_detection_starts_the_same_ladder_as_an_exit_request() {
     let (from_scanner, scanner_actions) = actions_for(&[
         ExitEscalationEvent::ScannerDetected,
@@ -89,7 +111,7 @@ fn scanner_detection_starts_the_same_ladder_as_an_exit_request() {
 
 #[test]
 fn scanner_detection_during_an_in_flight_ladder_does_not_restart_it() {
-    let mut escalation = ExitEscalation::new();
+    let mut escalation = ExitEscalation::new(GracefulExitStrategy::FollowupThenForceKill);
     assert_eq!(
         escalation.on_event(SHUTDOWN),
         ExitEscalationAction::SendExit
@@ -114,7 +136,7 @@ fn shutdown_while_awaiting_input_force_kills_without_sending_any_input() {
 
 #[test]
 fn shutdown_while_awaiting_input_does_not_restart_an_in_flight_ladder() {
-    let mut escalation = ExitEscalation::new();
+    let mut escalation = ExitEscalation::new(GracefulExitStrategy::FollowupThenForceKill);
     assert_eq!(
         escalation.on_event(SHUTDOWN),
         ExitEscalationAction::SendExit

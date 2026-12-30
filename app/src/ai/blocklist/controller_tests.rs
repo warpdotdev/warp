@@ -773,6 +773,46 @@ fn drop_pending_events_for_exiting_conversation_drops_pending_events() {
     });
 }
 
+#[test]
+fn exiting_conversation_rejects_shared_session_prompt_without_queueing() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+
+        let conversation_id = terminal.update(&mut app, |view, ctx| {
+            let conversation_id = view.ai_controller().update(ctx, |controller, ctx| {
+                controller.bind_native_prompt_conversation(None, ctx)
+            });
+            let commit_handle = OrchestrationEventService::as_ref(ctx).exit_commit_handle();
+            commit_handle.commit(conversation_id);
+            conversation_id
+        });
+
+        terminal.update(&mut app, |view, ctx| {
+            assert!(
+                view.ai_controller()
+                    .as_ref(ctx)
+                    .rejects_shared_session_prompts(ctx)
+            );
+            view.ai_controller().update(ctx, |controller, ctx| {
+                controller.execute_warp_agent_prompt_from_shared_session_injection(
+                    "late hot follow-up".to_owned(),
+                    None,
+                    vec![],
+                    session_sharing_protocol::common::ParticipantId::from("viewer-1".to_owned()),
+                    None,
+                    ctx,
+                );
+            });
+            assert!(
+                crate::ai::blocklist::QueuedQueryModel::as_ref(ctx)
+                    .queue(conversation_id)
+                    .is_empty()
+            );
+        });
+    });
+}
+
 fn team_for_test(uid: i64, name: &str) -> Team {
     Team {
         uid: uid.into(),

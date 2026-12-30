@@ -9,6 +9,7 @@ use crate::ai::agent_sdk::driver::environment_checkout_protocol::{CheckoutBatch,
 
 fn request(owner: &str, repo: &str) -> CheckoutRequest {
     CheckoutRequest {
+        anonymous_public: false,
         source: RepositoryIdentity {
             git_host: None,
             code_forge_instance_uid: None,
@@ -21,6 +22,7 @@ fn request(owner: &str, repo: &str) -> CheckoutRequest {
         fetch_branch_only: false,
         expected_sha: None,
         remove_origin: false,
+        reuse_objects_from: None,
     }
 }
 

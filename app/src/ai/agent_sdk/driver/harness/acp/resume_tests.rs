@@ -450,15 +450,17 @@ async fn answer_next(agent: &mut FakeAgent, result: Option<Value>) -> Value {
     request
 }
 
+const PROJECT_ROLE_PROMPT: &str = "# Project Coordinator\nTrack work items and relay decisions.";
+
 fn system_prompt_meta() -> Option<SessionRequestMeta> {
     Some(SessionRequestMeta::claude_system_prompt(
-        "system".to_owned(),
+        PROJECT_ROLE_PROMPT.to_owned(),
     ))
 }
 
 /// [`system_prompt_meta`] as a session request carries it.
 fn sent_system_prompt_meta() -> Value {
-    json!({"systemPrompt": {"append": "system", "snapshot": false}})
+    json!({"systemPrompt": {"append": PROJECT_ROLE_PROMPT, "snapshot": false}})
 }
 
 #[test]

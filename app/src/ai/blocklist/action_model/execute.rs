@@ -585,7 +585,7 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::StartRecording { .. } => self
                 .start_recording_executor
                 .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
-            AIAgentActionType::StopRecording { .. } => self
+            AIAgentActionType::Narrate { .. } | AIAgentActionType::StopRecording { .. } => self
                 .stop_recording_executor
                 .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
             AIAgentActionType::ReadSkill(_) => self
@@ -829,7 +829,7 @@ impl BlocklistAIActionExecutor {
                 .start_recording_executor
                 .update(ctx, |executor, ctx| executor.execute(input, ctx))
                 .into(),
-            AIAgentActionType::StopRecording { .. } => self
+            AIAgentActionType::Narrate { .. } | AIAgentActionType::StopRecording { .. } => self
                 .stop_recording_executor
                 .update(ctx, |executor, ctx| executor.execute(input, ctx)),
             AIAgentActionType::ReadSkill(_) => self
@@ -1186,7 +1186,7 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::StartRecording { .. } => self
                 .start_recording_executor
                 .update(ctx, |executor, ctx| executor.should_autoexecute(input, ctx)),
-            AIAgentActionType::StopRecording { .. } => self
+            AIAgentActionType::Narrate { .. } | AIAgentActionType::StopRecording { .. } => self
                 .stop_recording_executor
                 .update(ctx, |executor, ctx| executor.should_autoexecute(input, ctx)),
             AIAgentActionType::ReadSkill(_) => self

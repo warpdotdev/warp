@@ -90,6 +90,7 @@ pub enum AIAgentActionResultType {
 
     /// The result of stopping a video recording.
     StopRecording(StopRecordingResult),
+    Narrate(NarrateResult),
 
     /// The result of fetching a conversation's tasks.
     FetchConversation(FetchConversationResult),
@@ -188,6 +189,11 @@ impl Display for AIAgentActionResultType {
             AIAgentActionResultType::RequestComputerUse(result) => result.fmt(f),
             AIAgentActionResultType::StartRecording(result) => result.fmt(f),
             AIAgentActionResultType::StopRecording(result) => result.fmt(f),
+            AIAgentActionResultType::Narrate(result) => match result {
+                NarrateResult::Recorded => f.write_str("Narration cue recorded"),
+                NarrateResult::Error(error) => f.write_str(error),
+                NarrateResult::Cancelled => f.write_str("Narration cancelled"),
+            },
             AIAgentActionResultType::FetchConversation(result) => result.fmt(f),
             AIAgentActionResultType::SendMessageToAgent(result) => result.fmt(f),
             AIAgentActionResultType::TransferShellCommandControlToUser(result) => result.fmt(f),
@@ -900,6 +906,7 @@ impl AIAgentActionResultType {
             AIAgentActionResultType::UseComputer(_) => "The computer use result",
             AIAgentActionResultType::RequestComputerUse(_) => "The computer use request result",
             AIAgentActionResultType::StartRecording(_) => "The result of starting a recording",
+            AIAgentActionResultType::Narrate(_) => "Narration cue",
             AIAgentActionResultType::StopRecording(_) => "The result of stopping a recording",
             AIAgentActionResultType::FetchConversation(_) => "The fetched conversation tasks",
             AIAgentActionResultType::SendMessageToAgent(_) => "The result of sending a message",
@@ -946,6 +953,7 @@ impl AIAgentActionResultType {
             | Self::InsertReviewComments(InsertReviewCommentsResult::Success { .. })
             | Self::RequestComputerUse(RequestComputerUseResult::Approved { .. })
             | Self::StartRecording(StartRecordingResult::Success(_))
+            | Self::Narrate(NarrateResult::Recorded)
             | Self::StopRecording(
                 StopRecordingResult::Success(_) | StopRecordingResult::Discarded,
             )
@@ -990,6 +998,7 @@ impl AIAgentActionResultType {
             | Self::RequestComputerUse(RequestComputerUseResult::Error(_))
             | Self::StartRecording(StartRecordingResult::Error(_))
             | Self::StopRecording(StopRecordingResult::Error(_))
+            | Self::Narrate(NarrateResult::Error(_))
             | Self::FetchConversation(FetchConversationResult::Error(_))
             | Self::SendMessageToAgent(SendMessageToAgentResult::Error(_))
             | Self::AskUserQuestion(AskUserQuestionResult::Error(_))
@@ -1033,6 +1042,7 @@ impl AIAgentActionResultType {
             | Self::RequestComputerUse(RequestComputerUseResult::Cancelled)
             | Self::StartRecording(StartRecordingResult::Cancelled)
             | Self::StopRecording(StopRecordingResult::Cancelled)
+            | Self::Narrate(NarrateResult::Cancelled)
             | Self::TransferShellCommandControlToUser(
                 TransferShellCommandControlToUserResult::Cancelled,
             )
@@ -1424,6 +1434,13 @@ impl Display for StartRecordingResult {
             StartRecordingResult::Cancelled => write!(f, "Start recording cancelled"),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NarrateResult {
+    Recorded,
+    Error(String),
+    Cancelled,
 }
 
 /// The result of a `StopRecording` tool call. Carries the published artifact
