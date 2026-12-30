@@ -120,8 +120,8 @@ fn execution_bootstrap_response() -> Value {
                         "inferenceProviders": null,
                         "repositories": [],
                         "deferredRepositories": [{
-                            "forge": "GITLAB", "owner": "platform/backend", "name": "api",
-                            "gitHost": "gitlab.example.net", "codeForgeInstanceUid": "instance-123",
+                            "forge": "GITHUB", "owner": "platform", "name": "api",
+                            "gitHost": "github.example.net", "codeForgeInstanceUid": "instance-123",
                             "ref": null, "cloneFrom": null, "preserveOrigin": true,
                             "expectedSha": "0123456789abcdef0123456789abcdef01234567"
                         }],
@@ -259,12 +259,12 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
             assert!(data.config.repositories.is_empty());
             let deferred_repositories = data.config.deferred_repositories.unwrap();
             assert_eq!(deferred_repositories.len(), 1);
-            assert_eq!(deferred_repositories[0].forge, CodeForge::GitLab,);
-            assert_eq!(deferred_repositories[0].owner, "platform/backend");
+            assert_eq!(deferred_repositories[0].forge, CodeForge::GitHub);
+            assert_eq!(deferred_repositories[0].owner, "platform");
             assert_eq!(deferred_repositories[0].name, "api");
             assert_eq!(
                 deferred_repositories[0].git_host.as_deref(),
-                Some("gitlab.example.net")
+                Some("github.example.net")
             );
             assert_eq!(
                 deferred_repositories[0]
@@ -718,16 +718,7 @@ fn execution_bootstrap_rejects_configuration_errors() {
     request.assert();
 }
 
-fn mock_git_credentials(mut input: Value, mut response: Value, operation: &str) -> Mock {
-    if operation == "TaskGitCredentials" {
-        input["supportsCodeForgeInstances"] = json!(true);
-        if let Some(output) = response
-            .pointer_mut("/data/taskGitCredentials")
-            .and_then(Value::as_object_mut)
-        {
-            output.insert("removedHosts".into(), json!([]));
-        }
-    }
+fn mock_git_credentials(input: Value, response: Value, operation: &str) -> Mock {
     let mut server = warp_core::channel::ChannelState::mock_server();
     server
         .mock("POST", "/graphql/v2")
@@ -755,8 +746,7 @@ fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
             let mut input = json!({
                 "taskId": "task-one",
                 "workloadToken": "token-request",
-                "acceptsPartialRefresh": accepts_partial_refresh,
-                "supportsCodeForgeInstances": true
+                "acceptsPartialRefresh": accepts_partial_refresh
             });
             if use_factory_repositories {
                 input["useFactoryRepositories"] = json!(true);
@@ -790,8 +780,7 @@ fn git_credentials_read_the_refresh_time_of_each_credential() {
         json!({
             "taskId": "task-one",
             "workloadToken": "token-request",
-            "acceptsPartialRefresh": true,
-            "supportsCodeForgeInstances": true
+            "acceptsPartialRefresh": true
         }),
         json!({"data": {"taskGitCredentials": {
             "__typename": "TaskGitCredentialsOutput",
@@ -847,8 +836,7 @@ fn git_credentials_fall_back_when_the_refresh_time_is_not_deployed() {
         let mut input = json!({
             "taskId": "task-one",
             "workloadToken": "token-request",
-            "acceptsPartialRefresh": true,
-            "supportsCodeForgeInstances": true
+            "acceptsPartialRefresh": true
         });
         if use_factory_repositories {
             input["useFactoryRepositories"] = json!(true);
@@ -894,8 +882,7 @@ fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
         "taskId": "task-one",
         "workloadToken": "token-request",
         "acceptsPartialRefresh": false,
-        "useFactoryRepositories": true,
-        "supportsCodeForgeInstances": true
+        "useFactoryRepositories": true
     });
     let refresh_after_request = mock_git_credentials(
         input.clone(),
@@ -941,8 +928,7 @@ fn legacy_git_credentials_keep_partial_refresh_schema_fallback() {
     let input = json!({
         "taskId": "task-one",
         "workloadToken": "token-request",
-        "acceptsPartialRefresh": true,
-        "supportsCodeForgeInstances": true
+        "acceptsPartialRefresh": true
     });
     let refresh_after_request = mock_git_credentials(
         input.clone(),

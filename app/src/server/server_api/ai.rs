@@ -1314,7 +1314,6 @@ impl std::fmt::Debug for GitCredential {
 pub struct TaskGitCredentialsResponse {
     pub credentials: Vec<GitCredential>,
     pub failed_hosts: Vec<String>,
-    pub removed_hosts: Vec<String>,
 }
 
 /// Filter parameters for listing ambient agent tasks.
@@ -2560,7 +2559,6 @@ impl ServerApi {
         workload_token: String,
         accepts_partial_refresh: bool,
         use_factory_repositories: bool,
-        supports_code_forge_instances: bool,
     ) -> Result<TaskGitCredentialsResponse, TaskGitCredentialsError> {
         let variables = TaskGitCredentialsVariables {
             input: TaskGitCredentialsInput {
@@ -2568,12 +2566,10 @@ impl ServerApi {
                 workload_token,
                 accepts_partial_refresh: Some(accepts_partial_refresh),
                 use_factory_repositories: use_factory_repositories.then_some(true),
-                supports_code_forge_instances: supports_code_forge_instances.then_some(true),
             },
             request_context: get_request_context(),
         };
-        let operation = TaskGitCredentialsWithRefreshAfter::build_with_capabilities(variables)
-            .map_err(|error| TaskGitCredentialsError::Request(error.into()))?;
+        let operation = TaskGitCredentialsWithRefreshAfter::build(variables);
         let response = self
             .send_graphql_request(operation, None)
             .await
@@ -2588,7 +2584,6 @@ impl ServerApi {
                         .map(into_git_credential_with_refresh_after)
                         .collect(),
                     failed_hosts: output.failed_hosts,
-                    removed_hosts: output.removed_hosts.unwrap_or_default(),
                 })
             }
             TaskGitCredentialsWithRefreshAfterResult::UserFacingError(error) => {
@@ -2606,7 +2601,6 @@ impl ServerApi {
         workload_token: String,
         accepts_partial_refresh: bool,
         use_factory_repositories: bool,
-        supports_code_forge_instances: bool,
     ) -> Result<TaskGitCredentialsResponse, TaskGitCredentialsError> {
         let variables = TaskGitCredentialsVariables {
             input: TaskGitCredentialsInput {
@@ -2614,12 +2608,10 @@ impl ServerApi {
                 workload_token,
                 accepts_partial_refresh: Some(accepts_partial_refresh),
                 use_factory_repositories: use_factory_repositories.then_some(true),
-                supports_code_forge_instances: supports_code_forge_instances.then_some(true),
             },
             request_context: get_request_context(),
         };
-        let operation = TaskGitCredentials::build_with_capabilities(variables)
-            .map_err(|error| TaskGitCredentialsError::Request(error.into()))?;
+        let operation = TaskGitCredentials::build(variables);
         let response = self
             .send_graphql_request(operation, None)
             .await
@@ -2634,7 +2626,6 @@ impl ServerApi {
                         .map(into_git_credential)
                         .collect(),
                     failed_hosts: output.failed_hosts,
-                    removed_hosts: output.removed_hosts.unwrap_or_default(),
                 })
             }
             TaskGitCredentialsResult::UserFacingError(error) => {
@@ -2670,17 +2661,9 @@ impl ServerApi {
                     credentials: output
                         .credentials
                         .into_iter()
-                        .map(|credential| GitCredential {
-                            token: credential.token,
-                            username: credential.username,
-                            email: credential.email,
-                            host: credential.host,
-                            code_forge: None,
-                            refresh_after: None,
-                        })
+                        .map(into_git_credential)
                         .collect(),
                     failed_hosts: Vec::new(),
-                    removed_hosts: Vec::new(),
                 })
             }
             TaskGitCredentialsLegacyResult::UserFacingError(error) => {
@@ -2695,7 +2678,7 @@ impl ServerApi {
 
 pub(super) fn into_git_credential(credential: TaskGitCredential) -> GitCredential {
     GitCredential {
-        code_forge: credential.code_forge.map(credential_forge),
+        code_forge: None,
         token: credential.token,
         username: credential.username,
         email: credential.email,
@@ -2708,7 +2691,7 @@ fn into_git_credential_with_refresh_after(
     credential: TaskGitCredentialWithRefreshAfter,
 ) -> GitCredential {
     GitCredential {
-        code_forge: credential.code_forge.map(credential_forge),
+        code_forge: None,
         token: credential.token,
         username: credential.username,
         email: credential.email,
@@ -4003,31 +3986,15 @@ impl AIClient for ServerApi {
         accepts_partial_refresh: bool,
         use_factory_repositories: bool,
     ) -> Result<TaskGitCredentialsResponse, TaskGitCredentialsError> {
-        let refresh_after_response = match self
+        match self
             .get_task_git_credentials_with_refresh_after(
                 task_id.clone(),
                 workload_token.clone(),
                 accepts_partial_refresh,
                 use_factory_repositories,
-                true,
             )
             .await
         {
-            Err(TaskGitCredentialsError::Request(error))
-                if is_unknown_code_forge_schema_error(&error) =>
-            {
-                self.get_task_git_credentials_with_refresh_after(
-                    task_id.clone(),
-                    workload_token.clone(),
-                    accepts_partial_refresh,
-                    use_factory_repositories,
-                    false,
-                )
-                .await
-            }
-            response => response,
-        };
-        match refresh_after_response {
             Ok(response) => return Ok(response),
             Err(error) if is_unknown_git_credential_schema_error(&error) => {
                 log::info!(
@@ -4036,31 +4003,15 @@ impl AIClient for ServerApi {
             }
             Err(error) => return Err(error),
         }
-        let response = self
+        match self
             .get_task_git_credentials_current(
                 task_id.clone(),
                 workload_token.clone(),
                 accepts_partial_refresh,
                 use_factory_repositories,
-                true,
             )
-            .await;
-        let response = match response {
-            Err(TaskGitCredentialsError::Request(error))
-                if is_unknown_code_forge_schema_error(&error) =>
-            {
-                self.get_task_git_credentials_current(
-                    task_id.clone(),
-                    workload_token.clone(),
-                    accepts_partial_refresh,
-                    use_factory_repositories,
-                    false,
-                )
-                .await
-            }
-            response => response,
-        };
-        match response {
+            .await
+        {
             Ok(response) => Ok(response),
             Err(error)
                 if !use_factory_repositories && is_unknown_git_credential_schema_error(&error) =>

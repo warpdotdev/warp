@@ -68,7 +68,7 @@ pub fn validate_repository_host(
     validate_git_host(host)?;
     let (default, supports_instances) = match forge {
         RepositoryForge::GitHub => ("github.com", true),
-        RepositoryForge::GitLab => ("gitlab.com", true),
+        RepositoryForge::GitLab => ("gitlab.com", false),
         RepositoryForge::AzureDevOps => ("dev.azure.com", false),
     };
     if let Some(instance) = instance {

@@ -7,7 +7,7 @@ use warp_cli::agent::{Harness, HarnessTransport};
 use warp_graphql::queries::task_restricted_git_credentials::RestrictedTaskGitCredential;
 
 use super::*;
-use crate::ai::agent_sdk::driver::git_credentials::{READ_ONLY_CREDENTIAL_HELPER, gh_config_dir};
+use crate::ai::agent_sdk::driver::git_credentials::gh_config_dir;
 use crate::ai::agent_sdk::driver::{AgentDriverError, AgentDriverOptions, split_run_options};
 use crate::server::server_api::ai::MockAIClient;
 
