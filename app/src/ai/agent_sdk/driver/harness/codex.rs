@@ -1156,6 +1156,8 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<Gatewa
         matches!(gateway.protocol, GatewayProtocol::OpenAiResponses),
         "Codex gateway requires the Responses protocol"
     );
+    // Raising Codex's unknown-model context cap requires a catalog entry that replaces its instructions.
+    // Keep its native defaults so gateway metadata does not require shipping a system prompt.
     let key_env = "WARP_CODEX_GATEWAY_API_KEY";
     let config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
     Ok(GatewayLaunchConfig {

@@ -9,6 +9,7 @@ use crate::ai::agent_sdk::driver::gateway::GatewayCredential;
 fn test_gateway(protocol: GatewayProtocol) -> ResolvedGateway {
     ResolvedGateway {
         version: 1,
+        model_configuration: None,
         model_id: uuid::Uuid::new_v4(),
         protocol,
         base_url: "https://gateway.example/v1/chat/completions".into(),
