@@ -310,6 +310,7 @@ fn assignment_replaces_standby_author_and_credentials() -> Result<()> {
             configure_git_credentials(&[github_credential()])?;
             configure_repository_git_identity_if_unset(home, GITHUB_HOST, global_git_identity());
             let creator = GitCredential {
+                code_forge: None,
                 token: "creator-token".into(),
                 username: Some("creator".into()),
                 email: Some("creator@example.com".into()),
@@ -346,6 +347,7 @@ fn assignment_preserves_setup_authors() -> Result<()> {
         run_repository_git_config(home, "user.name", "Setup Local");
         run_repository_git_config(home, "user.email", "local@example.com");
         let creator = GitCredential {
+            code_forge: None,
             token: "creator-token".into(),
             username: Some("creator".into()),
             email: Some("creator@example.com".into()),
@@ -488,7 +490,7 @@ fn retained_scope_refresh_subprocess() {
             "task-one",
             &ai_client,
             captured_scope,
-            GitHubCredentialMode::Legacy,
+            RunGitHubCredentialMode::Legacy,
         ))
         .unwrap();
     }
@@ -636,6 +638,7 @@ fn write_gh_hosts_yml_uses_gh_cli_filename() -> Result<()> {
 
     write_gh_hosts_yml(
         &[GitCredential {
+            code_forge: None,
             token: "token".to_string(),
             username: Some("octocat".to_string()),
             email: Some("octocat@example.com".to_string()),
@@ -655,9 +658,10 @@ fn write_gh_hosts_yml_uses_gh_cli_filename() -> Result<()> {
 
     let hosts = std::fs::read_to_string(hosts_path)?;
     assert!(hosts.contains("github.com:"));
-    assert!(hosts.contains("oauth_token: token"));
-    assert!(hosts.contains("git_protocol: https"));
-    assert!(hosts.contains("user: octocat"));
+    let hosts: serde_yaml::Value = serde_yaml::from_str(&hosts)?;
+    assert_eq!(hosts["github.com"]["oauth_token"], "token");
+    assert_eq!(hosts["github.com"]["git_protocol"], "https");
+    assert_eq!(hosts["github.com"]["user"], "octocat");
 
     Ok(())
 }
@@ -670,6 +674,7 @@ fn write_gh_hosts_yml_excludes_gitlab_credentials() -> Result<()> {
     write_gh_hosts_yml(
         &[
             GitCredential {
+                code_forge: None,
                 token: "github-token".to_string(),
                 username: Some("octocat".to_string()),
                 email: None,
@@ -677,6 +682,7 @@ fn write_gh_hosts_yml_excludes_gitlab_credentials() -> Result<()> {
                 refresh_after: None,
             },
             GitCredential {
+                code_forge: None,
                 token: "gitlab-token".to_string(),
                 username: Some("oauth2".to_string()),
                 email: None,
@@ -702,6 +708,7 @@ fn write_gh_hosts_yml_skips_gitlab_only_credentials() -> Result<()> {
 
     write_gh_hosts_yml(
         &[GitCredential {
+            code_forge: None,
             token: "gitlab-token".to_string(),
             username: Some("oauth2".to_string()),
             email: None,
@@ -782,8 +789,23 @@ fn gh_config_dir_follows_gh_precedence() {
     }
 }
 
+#[test]
+fn unknown_hosts_do_not_become_github_without_explicit_metadata() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    write_gh_hosts_yml(
+        &[GitCredential {
+            host: "unknown.company.com".into(),
+            ..github_credential()
+        }],
+        directory.path(),
+    )?;
+    assert!(!directory.path().join(GH_HOSTS_FILENAME).exists());
+    Ok(())
+}
+
 fn github_credential() -> GitCredential {
     GitCredential {
+        code_forge: None,
         token: "github-token".to_string(),
         username: None,
         email: None,
@@ -793,6 +815,7 @@ fn github_credential() -> GitCredential {
 }
 fn azure_devops_credential(token: &str) -> GitCredential {
     GitCredential {
+        code_forge: None,
         token: token.to_string(),
         username: None,
         email: None,
@@ -803,6 +826,7 @@ fn azure_devops_credential(token: &str) -> GitCredential {
 
 fn gitlab_credential() -> GitCredential {
     GitCredential {
+        code_forge: None,
         token: "gitlab-token".to_string(),
         username: Some("oauth2".to_string()),
         email: None,
@@ -965,6 +989,7 @@ fn merged_credentials_preserve_an_unrelated_host() {
 fn credential_diagnostics_reports_presence_without_values() {
     let diagnostics = credential_diagnostics(
         &[GitCredential {
+            code_forge: None,
             token: "secret-token".to_string(),
             username: Some("oauth2".to_string()),
             email: Some("user@example.com".to_string()),
@@ -1012,15 +1037,14 @@ fn repository_identity_selects_the_matching_host() {
 }
 
 #[test]
-fn repository_identity_falls_back_to_the_primary_forge() {
+fn repository_identity_never_borrows_another_hosts_author() {
     let identities = [HostIdentity {
         host: "github.com".to_string(),
         name: "warp-agent[bot]".to_string(),
         email: "bot@users.noreply.github.com".to_string(),
     }];
 
-    let matched = select_host_identity(&identities, "gitlab.com").expect("an identity");
-    assert_eq!(matched.name, "warp-agent[bot]");
+    assert!(select_host_identity(&identities, "gitlab.com").is_none());
 
     assert!(select_host_identity(&[], "github.com").is_none());
 }
@@ -1201,6 +1225,7 @@ fn write_glab_config_uses_glab_cli_filename() -> Result<()> {
 
     write_glab_config(
         &[GitCredential {
+            code_forge: None,
             token: "gitlab-token".to_string(),
             username: Some("oauth2".to_string()),
             email: Some("user@example.com".to_string()),
@@ -1236,6 +1261,7 @@ fn write_glab_config_excludes_github_credentials() -> Result<()> {
     write_glab_config(
         &[
             GitCredential {
+                code_forge: None,
                 token: "github-token".to_string(),
                 username: Some("octocat".to_string()),
                 email: None,
@@ -1243,6 +1269,7 @@ fn write_glab_config_excludes_github_credentials() -> Result<()> {
                 refresh_after: None,
             },
             GitCredential {
+                code_forge: None,
                 token: "gitlab-token".to_string(),
                 username: Some("oauth2".to_string()),
                 email: None,
@@ -1267,6 +1294,7 @@ fn write_glab_config_skips_github_only_credentials() -> Result<()> {
 
     write_glab_config(
         &[GitCredential {
+            code_forge: None,
             token: "github-token".to_string(),
             username: Some("octocat".to_string()),
             email: None,

@@ -3,7 +3,7 @@ use serde_json::json;
 use warp_cli::agent::Harness;
 
 use super::super::protocol::AcpAdvertisedSetting;
-use super::{AcpHarness, ConfigMethod, find_supported_setting_id};
+use super::{AcpHarness, ConfigMethod, active_model, find_supported_setting_id};
 
 #[test]
 fn selection_uses_categories_and_grouped_values_instead_of_adapter_ids() {
@@ -131,4 +131,47 @@ fn unavailable_values_are_rejected() {
 
     assert!(find_supported_setting_id(&settings, "thought_level", "high").is_err());
     assert!(find_supported_setting_id(&[], "model", "openai/gpt-model").is_err());
+}
+
+#[test]
+fn active_model_prefers_category_and_falls_back_to_model_id() {
+    let by_category: Vec<AcpAdvertisedSetting> = serde_json::from_value(json!([
+        {
+            "id": "model",
+            "type": "select",
+            "currentValue": "fallback-model"
+        },
+        {
+            "id": "adapter-model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "gemini-2.5-pro"
+        }
+    ]))
+    .unwrap();
+    assert_eq!(
+        active_model(&by_category).as_deref(),
+        Some("gemini-2.5-pro")
+    );
+
+    let by_id: Vec<AcpAdvertisedSetting> = serde_json::from_value(json!([
+        {
+            "id": "model",
+            "type": "select",
+            "currentValue": "gemini-2.5-flash"
+        }
+    ]))
+    .unwrap();
+    assert_eq!(active_model(&by_id).as_deref(), Some("gemini-2.5-flash"));
+
+    let blank: Vec<AcpAdvertisedSetting> = serde_json::from_value(json!([
+        {
+            "id": "model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "   "
+        }
+    ]))
+    .unwrap();
+    assert_eq!(active_model(&blank), None);
 }

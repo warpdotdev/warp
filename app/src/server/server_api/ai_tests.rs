@@ -101,7 +101,7 @@ fn execution_bootstrap_response() -> Value {
             "task": {
                 "__typename": "TaskOutput",
                 "task": {
-                    "executionConfig": {
+                    "qualified_execution_config": {
                         "taskId": "task-one",
                         "executionId": "1",
                         "teamId": null,
@@ -120,7 +120,8 @@ fn execution_bootstrap_response() -> Value {
                         "inferenceProviders": null,
                         "repositories": [],
                         "deferredRepositories": [{
-                            "forge": "GITLAB", "owner": "platform/backend", "name": "api",
+                            "forge": "GITHUB", "owner": "platform", "name": "api",
+                            "gitHost": "github.example.net", "codeForgeInstanceUid": "instance-123",
                             "ref": null, "cloneFrom": null, "preserveOrigin": true,
                             "expectedSha": "0123456789abcdef0123456789abcdef01234567"
                         }],
@@ -178,6 +179,7 @@ fn mock_execution_bootstrap(
             let query = body["query"].as_str().unwrap();
             query.contains("deferredRepositories") == supports_deferred_repositories
                 && query.contains("expectedSha") == supports_deferred_repositories
+                && query.contains("supportsCodeForgeInstances: true")
         })
         .with_status(200)
         .with_body(response.to_string())
@@ -227,11 +229,12 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
     for supports_deferred_repositories in [false, true] {
         let mut response = execution_bootstrap_response();
         if !supports_deferred_repositories {
-            let config = &mut response["data"]["task"]["task"]["executionConfig"];
+            let config = &mut response["data"]["task"]["task"]["qualified_execution_config"];
             config["repositories"] = json!([{
                 "forge": "GITLAB", "owner": "platform/backend", "name": "api",
+                "gitHost": null, "codeForgeInstanceUid": null,
                 "ref": {"type": "COMMIT_SHA", "value": "0123456789abcdef0123456789abcdef01234567"},
-                "cloneFrom": {"codeForge": "GITHUB", "owner": "acme", "repo": "api"},
+                "cloneFrom": {"codeForge": "GITHUB", "owner": "acme", "repo": "api", "gitHost": null, "codeForgeInstanceUid": null},
                 "preserveOrigin": true
             }]);
             config
@@ -247,6 +250,7 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
             "1",
             "token-success".into(),
             supports_deferred_repositories,
+            false,
         ))
         .unwrap();
         assert_eq!(data.config.task_id.inner(), "task-one");
@@ -255,9 +259,21 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
             assert!(data.config.repositories.is_empty());
             let deferred_repositories = data.config.deferred_repositories.unwrap();
             assert_eq!(deferred_repositories.len(), 1);
-            assert_eq!(deferred_repositories[0].forge, CodeForge::GitLab,);
-            assert_eq!(deferred_repositories[0].owner, "platform/backend");
+            assert_eq!(deferred_repositories[0].forge, CodeForge::GitHub);
+            assert_eq!(deferred_repositories[0].owner, "platform");
             assert_eq!(deferred_repositories[0].name, "api");
+            assert_eq!(
+                deferred_repositories[0].git_host.as_deref(),
+                Some("github.example.net")
+            );
+            assert_eq!(
+                deferred_repositories[0]
+                    .code_forge_instance_uid
+                    .as_ref()
+                    .unwrap()
+                    .inner(),
+                "instance-123"
+            );
             assert_eq!(
                 deferred_repositories[0].expected_sha.as_deref(),
                 Some("0123456789abcdef0123456789abcdef01234567")
@@ -296,16 +312,192 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
 }
 
 #[test]
+fn execution_bootstrap_retries_without_instance_fields_on_an_older_schema() {
+    let mut response = execution_bootstrap_response();
+    let task = response["data"]["task"]["task"].as_object_mut().unwrap();
+    let mut config = task.remove("qualified_execution_config").unwrap();
+    config
+        .as_object_mut()
+        .unwrap()
+        .remove("deferredRepositories");
+    task.insert("executionConfig".into(), config);
+    let (qualified, legacy) = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        let qualified = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded("op".into(), "ExecutionBootstrap".into()))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                body["query"].as_str().unwrap().contains("supportsCodeForgeInstances:")
+            })
+            .with_status(200)
+            .with_body(json!({"errors": [{"message": "Unknown argument \"supportsCodeForgeInstances\" on field \"Task.executionConfig\"."}]}).to_string())
+            .expect(2)
+            .create();
+        let legacy = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                query.contains("executionConfig(")
+                    && !query.contains("codeForgeInstanceUid")
+                    && !query.contains("supportsCodeForgeInstances:")
+            })
+            .with_status(200)
+            .with_body(response.to_string())
+            .expect(1)
+            .create();
+        (qualified, legacy)
+    };
+    assert!(
+        block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+            "task-one",
+            "1",
+            "per-host-bootstrap".into(),
+            false,
+            true,
+        ))
+        .is_err()
+    );
+    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "legacy-bootstrap".into(),
+        false,
+        false,
+    ))
+    .unwrap();
+    assert_eq!(data.config.execution_id.inner(), "1");
+    qualified.assert();
+    legacy.assert();
+}
+
+#[test]
+fn execution_bootstrap_decodes_enabled_features_and_falls_back_on_older_schema() {
+    let mut with_features = execution_bootstrap_response();
+    let task = with_features["data"]["task"]["task"]
+        .as_object_mut()
+        .unwrap();
+    let mut config = task.remove("qualified_execution_config").unwrap();
+    config["enabledFeatures"] = json!([
+        "factory_third_party_mcp_messaging",
+        "factory_mcp_wait_for_events"
+    ]);
+    task.insert("feature_execution_config".into(), config);
+
+    let fallback_response = execution_bootstrap_response();
+
+    let (supported, unsupported, fallback) = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        let supported = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                body["variables"]["secretsInput"]["workloadToken"] == "features-supported"
+                    && query.contains("capabilities: $capabilities")
+                    && query.contains("enabledFeatures")
+            })
+            .with_status(200)
+            .with_body(with_features.to_string())
+            .expect(1)
+            .create();
+        let unsupported = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                body["variables"]["secretsInput"]["workloadToken"] == "features-unsupported"
+                    && query.contains("capabilities: $capabilities")
+            })
+            .with_status(200)
+            .with_body(
+                json!({"errors": [{"message": "Unknown argument \"capabilities\" on field \"Task.executionConfig\"."}]})
+                    .to_string(),
+            )
+            .expect(1)
+            .create();
+        let fallback = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                body["variables"]["secretsInput"]["workloadToken"] == "features-unsupported"
+                    && query.contains("supportsCodeForgeInstances: true")
+                    && !query.contains("capabilities: $capabilities")
+                    && !query.contains("enabledFeatures")
+            })
+            .with_status(200)
+            .with_body(fallback_response.to_string())
+            .expect(1)
+            .create();
+        (supported, unsupported, fallback)
+    };
+
+    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "features-supported".into(),
+        false,
+        true,
+    ))
+    .unwrap();
+    assert_eq!(
+        data.config.enabled_features,
+        Some(vec![
+            "factory_third_party_mcp_messaging".to_owned(),
+            "factory_mcp_wait_for_events".to_owned(),
+        ])
+    );
+
+    let legacy_data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "features-unsupported".into(),
+        false,
+        true,
+    ))
+    .unwrap();
+    assert_eq!(legacy_data.config.enabled_features, None);
+
+    supported.assert();
+    unsupported.assert();
+    fallback.assert();
+}
+
+#[test]
 fn execution_bootstrap_uses_the_server_selected_message_owner() {
     let _feature = warp_features::FeatureFlag::SessionAgentMessages.override_enabled(true);
     for selected in [false, true] {
         let mut response = execution_bootstrap_response();
-        response["data"]["task"]["task"]["executionConfig"]["sessionAgentMessages"] =
+        response["data"]["task"]["task"]["qualified_execution_config"]["sessionAgentMessages"] =
             json!(selected);
         let request = mock_execution_bootstrap(response, "token-success", false);
         let api = execution_bootstrap_server_api();
-        block_on(api.get_execution_bootstrap("task-one", "1", "token-success".into(), false))
-            .unwrap();
+        block_on(api.get_execution_bootstrap(
+            "task-one",
+            "1",
+            "token-success".into(),
+            false,
+            false,
+        ))
+        .unwrap();
 
         assert_eq!(api.uses_session_agent_messages("task-one"), selected);
         assert!(!api.uses_session_agent_messages("another-task"));
@@ -318,7 +510,7 @@ fn execution_bootstrap_uses_the_server_selected_lifecycle_owner() {
     let _feature = warp_features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
     for selected in [false, true] {
         let mut response = execution_bootstrap_response();
-        response["data"]["task"]["task"]["executionConfig"]["sessionLifecycleEvents"] =
+        response["data"]["task"]["task"]["qualified_execution_config"]["sessionLifecycleEvents"] =
             json!(selected);
         let request = {
             let mut server = warp_core::channel::ChannelState::mock_server();
@@ -355,6 +547,7 @@ fn execution_bootstrap_uses_the_server_selected_lifecycle_owner() {
             "task-one",
             "1",
             "token-lifecycle-owner".into(),
+            false,
             false,
         ))
         .unwrap();
@@ -596,6 +789,7 @@ fn execution_bootstrap_preserves_secret_errors_with_task_configuration() {
         "1",
         "token-errors".into(),
         false,
+        false,
     ))
     .unwrap();
     assert_eq!(data.config.execution_id.inner(), "1");
@@ -620,6 +814,7 @@ fn execution_bootstrap_rejects_configuration_errors() {
         "task-one",
         "1",
         "token-config-error".into(),
+        false,
         false,
     ))
     .err()
@@ -2476,6 +2671,285 @@ fn unknown_git_credential_schema_error_matches_undeployed_partial_refresh_fields
     ));
 }
 
+#[cfg(unix)]
+fn non_zero_exit_status() -> std::process::ExitStatus {
+    use std::os::unix::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(256)
+}
+
+#[cfg(windows)]
+fn non_zero_exit_status() -> std::process::ExitStatus {
+    use std::os::windows::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(1)
+}
+
+#[test]
+fn task_git_credentials_request_error_preserves_sanitized_category_without_leaking_secrets() {
+    use warp_graphql::client::GraphQLError;
+    use warp_isolation_platform::IsolationPlatformError;
+    use warp_server_client::HttpStatusError;
+    use warp_server_client::auth::UserAuthenticationError;
+    use warp_server_client::graphql_helpers::AUTH_REJECTED_MESSAGE;
+
+    let secret = "super-secret-token-value";
+    let cases: Vec<(anyhow::Error, &str)> = vec![
+        (
+            IsolationPlatformError::NoIsolationPlatformDetected.into(),
+            "Failed to fetch task git credentials (no isolation platform detected)",
+        ),
+        (
+            anyhow::Error::from(IsolationPlatformError::GenericWorkloadTokenMissing)
+                .context("Failed to get ambient agent workload token"),
+            "Failed to fetch task git credentials (workload token missing)",
+        ),
+        (
+            IsolationPlatformError::CommandUnavailable {
+                command: format!("/private/{secret}/nsc"),
+                source: std::io::Error::from(std::io::ErrorKind::NotFound),
+            }
+            .into(),
+            "Failed to fetch task git credentials (workload token command unavailable)",
+        ),
+        (
+            IsolationPlatformError::CommandFailed {
+                command: format!("/private/{secret}/nsc"),
+                status: non_zero_exit_status(),
+            }
+            .into(),
+            "Failed to fetch task git credentials (workload token command failed)",
+        ),
+        (
+            IsolationPlatformError::Other(anyhow::anyhow!("token={secret}")).into(),
+            "Failed to fetch task git credentials (workload token issuance failed)",
+        ),
+        (
+            GraphQLError::StagingAccessBlocked.into(),
+            "Failed to fetch task git credentials (staging access blocked)",
+        ),
+        (
+            GraphQLError::IapChallengeBlocked.into(),
+            "Failed to fetch task git credentials (IAP challenge blocked)",
+        ),
+        (
+            GraphQLError::AnonymousSessionRejected.into(),
+            "Failed to fetch task git credentials (anonymous session rejected)",
+        ),
+        (
+            GraphQLError::HttpError {
+                status: http::StatusCode::BAD_GATEWAY,
+                body: format!("upstream body with {secret}"),
+            }
+            .into(),
+            "Failed to fetch task git credentials (HTTP 502)",
+        ),
+        (
+            HttpStatusError::new(503, format!("service unavailable {secret}")).into(),
+            "Failed to fetch task git credentials (HTTP 503)",
+        ),
+        (
+            anyhow::anyhow!(AUTH_REJECTED_MESSAGE),
+            "Failed to fetch task git credentials (authentication rejected)",
+        ),
+        (
+            UserAuthenticationError::MissingStateParameter.into(),
+            "Failed to fetch task git credentials (access token unavailable)",
+        ),
+        (
+            anyhow::anyhow!("internal detail {secret}")
+                .context("Failed to get access token for GraphQL request"),
+            "Failed to fetch task git credentials (access token unavailable)",
+        ),
+        (
+            anyhow::anyhow!("missing authentication credentials"),
+            "Failed to fetch task git credentials (access token unavailable)",
+        ),
+        (
+            anyhow::anyhow!("missing response data for TaskGitCredentials: {secret}"),
+            "Failed to fetch task git credentials (GraphQL response missing data)",
+        ),
+        (
+            anyhow::anyhow!("Unknown taskGitCredentials response"),
+            "Failed to fetch task git credentials (unknown GraphQL response)",
+        ),
+        (
+            anyhow::anyhow!("Unknown restricted taskGitCredentials response"),
+            "Failed to fetch task git credentials (unknown GraphQL response)",
+        ),
+        (
+            anyhow::anyhow!("token={secret} https://internal.example/secret"),
+            "Failed to fetch task git credentials",
+        ),
+    ];
+
+    for (source, expected) in cases {
+        let rendered = TaskGitCredentialsError::Request(source).to_string();
+        assert_eq!(rendered, expected);
+        assert!(!rendered.contains(secret));
+    }
+}
+
+#[test]
+fn task_git_credentials_request_error_classifies_reqwest_errors_without_leaking_urls() {
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use warp_graphql::client::GraphQLError;
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    rt.block_on(async {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let timeout_client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(100))
+            .no_proxy()
+            .build()
+            .unwrap();
+
+        let build_err = client
+            .get("://invalid-url?token=secret-build")
+            .build()
+            .unwrap_err();
+        let build_msg =
+            TaskGitCredentialsError::Request(GraphQLError::RequestError(build_err).into())
+                .to_string();
+        assert_eq!(
+            build_msg,
+            "Failed to fetch task git credentials (HTTP request build error)"
+        );
+        assert!(!build_msg.contains("secret-build"));
+
+        let direct_build_err = client
+            .get("://invalid-url?token=secret-direct")
+            .build()
+            .unwrap_err();
+        let direct_msg = TaskGitCredentialsError::Request(
+            anyhow::Error::from(direct_build_err)
+                .context("Failed to get access token for GraphQL request"),
+        )
+        .to_string();
+        assert_eq!(
+            direct_msg,
+            "Failed to fetch task git credentials (HTTP request build error)"
+        );
+        assert!(!direct_msg.contains("secret-direct"));
+
+        // Bind a port and immediately drop the listener to trigger a connection-refused error.
+        let closed_port = {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let connect_err = client
+            .get(format!("http://127.0.0.1:{closed_port}/secret-connect"))
+            .send()
+            .await
+            .unwrap_err();
+        let connect_msg =
+            TaskGitCredentialsError::Request(GraphQLError::RequestError(connect_err).into())
+                .to_string();
+        assert_eq!(
+            connect_msg,
+            "Failed to fetch task git credentials (HTTP connection error)"
+        );
+        assert!(!connect_msg.contains("secret-connect"));
+        assert!(!connect_msg.contains("127.0.0.1"));
+
+        // Hold an accepted TCP socket open without replying to trigger a request timeout.
+        let stall_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stall_port = stall_listener.local_addr().unwrap().port();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let accept_thread = std::thread::spawn(move || {
+            let _conn = stall_listener.accept().ok();
+            let _ = release_rx.recv();
+        });
+        let timeout_err = timeout_client
+            .get(format!("http://127.0.0.1:{stall_port}/secret-timeout"))
+            .send()
+            .await
+            .unwrap_err();
+        drop(release_tx);
+        let _ = accept_thread.join();
+        let timeout_msg =
+            TaskGitCredentialsError::Request(GraphQLError::RequestError(timeout_err).into())
+                .to_string();
+        assert_eq!(
+            timeout_msg,
+            "Failed to fetch task git credentials (HTTP request timeout)"
+        );
+        assert!(!timeout_msg.contains("secret-timeout"));
+
+        let mut server = Server::new_async().await;
+        let _mock = server
+            .mock("GET", "/secret-decode")
+            .with_status(200)
+            .with_body("not-json-secret-body")
+            .create_async()
+            .await;
+        let decode_err = client
+            .get(format!("{}/secret-decode", server.url()))
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap_err();
+        let decode_msg =
+            TaskGitCredentialsError::Request(GraphQLError::ResponseError(decode_err).into())
+                .to_string();
+        assert_eq!(
+            decode_msg,
+            "Failed to fetch task git credentials (HTTP response decode error)"
+        );
+        assert!(!decode_msg.contains("secret-decode"));
+        assert!(!decode_msg.contains("not-json-secret-body"));
+    });
+}
+
+#[test]
+fn execution_bootstrap_preserves_imports_when_anonymous_public_is_unknown() {
+    let mut response = execution_bootstrap_response();
+    response["data"]["task"]["task"]["qualified_execution_config"]["factorySkillReferences"] = json!([{
+        "importFile": "imports/shared.yaml", "forge": "GITHUB", "owner": "acme", "repo": "shared",
+        "commitSha": "0123456789abcdef0123456789abcdef01234567", "requestedRef": null,
+        "include": [{"kind": "PATH", "value": "skills/qa", "label": "qa"}], "exclude": []
+    }]);
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let rejected = server
+        .mock("POST", "/graphql/v2?op=ExecutionBootstrap")
+        .match_body(Matcher::Regex("anonymousPublic".into()))
+        .with_status(422)
+        .with_body(json!({"errors": [{
+            "message": "Cannot query field \"anonymousPublic\" on type \"FactoryImportedSkillReference\"."
+        }]}).to_string())
+        .create();
+    let accepted = server
+        .mock("POST", "/graphql/v2?op=ExecutionBootstrap")
+        .match_request(|request| {
+            let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+            let query = body["query"].as_str().unwrap();
+            query.contains("factorySkillReferences") && !query.contains("anonymousPublic")
+        })
+        .with_body(response.to_string())
+        .create();
+
+    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "token-success".into(),
+        false,
+        false,
+    ))
+    .unwrap();
+    let imports = data.config.factory_skill_references.unwrap();
+    assert_eq!(imports[0].repo, "shared");
+    assert_eq!(imports[0].anonymous_public, None);
+    rejected.assert();
+    accepted.assert();
+}
+
 #[test]
 fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
     let query_selects_references = |request: &Request| {
@@ -2515,6 +2989,7 @@ fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
         "task-one",
         "1",
         "token-success".into(),
+        false,
         false,
     ))
     .unwrap();

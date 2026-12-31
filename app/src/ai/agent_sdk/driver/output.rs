@@ -308,6 +308,7 @@ pub mod text {
                 // TODO(AGENT-2281): implement
                 AIAgentActionResultType::RequestComputerUse(_result) => Ok(()),
                 AIAgentActionResultType::StartRecording(_)
+                | AIAgentActionResultType::Narrate(_)
                 | AIAgentActionResultType::StopRecording(_) => Ok(()),
                 AIAgentActionResultType::FetchConversation(result) => match result {
                     FetchConversationResult::Success { directory_path } => {
@@ -433,6 +434,7 @@ pub mod text {
                     AIAgentActionType::StartRecording { .. } => {
                         writeln!(w, "Starting recording")?;
                     }
+                    AIAgentActionType::Narrate { .. } => (),
                     AIAgentActionType::StopRecording {
                         recording_id,
                         should_persist,
@@ -1209,6 +1211,7 @@ pub mod json {
                     AIAgentActionType::RequestComputerUse(_) => None,
                     // Internal or non-CLI tool calls: skip them
                     AIAgentActionType::StartRecording { .. }
+                    | AIAgentActionType::Narrate { .. }
                     | AIAgentActionType::StopRecording { .. }
                     | AIAgentActionType::SuggestNewConversation { .. }
                     | AIAgentActionType::SuggestPrompt { .. }

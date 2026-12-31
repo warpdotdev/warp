@@ -41,6 +41,10 @@
       "arguments": ["amount", "direction", "modifiers", "screenshot", "x", "y"],
       "required": ["direction", "x", "y"]
     },
+    "narrate": {
+      "arguments": ["text"],
+      "required": ["text"]
+    },
     "start_recording": {
       "arguments": ["description", "title"],
       "required": []

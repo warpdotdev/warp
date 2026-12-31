@@ -105,6 +105,7 @@ async fn finalize_recording(
     reason: FinalizeReason,
     should_upload: bool,
     uploader: FileArtifactUploader,
+    server: std::sync::Arc<crate::server::server_api::ServerApi>,
     server_conversation_token: Option<crate::ai::agent::api::ServerConversationToken>,
 ) -> StopRecordingResult {
     // A no-upload finalization discards the recording without publishing: it
@@ -143,11 +144,35 @@ async fn finalize_recording(
     // blocked/thinking gaps) and burn the remapped overlay pills into the video
     // before upload. Best-effort: on any failure the original 1x capture is
     // uploaded unannotated (a no-cut video beats no video).
-    let prepared = match computer_use::prepare_recording(
+    let audio =
+        if !FeatureFlag::ComputerUseNarration.is_enabled() || action_log.narration().is_empty() {
+            Vec::new()
+        } else {
+            let lines: Vec<_> = action_log
+                .narration()
+                .iter()
+                .map(|cue| cue.text.clone())
+                .collect();
+            let speech = async {
+                server
+                    .synthesize_narration(&lines)
+                    .await
+                    .ok()?
+                    .decode(lines.len())
+            };
+            futures_lite::future::race(speech, async {
+                Timer::after(Duration::from_secs(30)).await;
+                None
+            })
+            .await
+            .unwrap_or_default()
+        };
+    let prepared = match computer_use::prepare_narrated_recording(
         &output,
-        action_log.entries(),
+        &action_log,
         frame_rate,
         FeatureFlag::VideoRecordingEndCard.is_enabled(),
+        &audio,
     )
     .await
     {
@@ -238,6 +263,7 @@ fn build_finalize_future(
             reason,
             should_upload,
             uploader,
+            ServerApiProvider::as_ref(ctx).get(),
             server_conversation_token,
         ),
     )

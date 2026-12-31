@@ -273,3 +273,11 @@ fn missing_adapter_reason_names_every_program_the_package_and_the_wrapped_cli() 
         "{reason:?}"
     );
 }
+
+#[test]
+fn antigravity_default_manifest_launches_antigravity_acp() {
+    let manifest = default_manifest(Harness::Antigravity).unwrap();
+    assert_eq!(manifest.launch.program, "antigravity");
+    assert_eq!(manifest.launch.args, ["acp"]);
+    assert!(manifest.default.is_some());
+}

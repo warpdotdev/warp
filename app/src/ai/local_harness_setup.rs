@@ -40,6 +40,7 @@ pub(crate) fn local_harness_product_disabled_message(harness: Harness) -> Option
         | Harness::OpenCode
         | Harness::Gemini
         | Harness::Pi
+        | Harness::Antigravity
         | Harness::Unknown => None,
         Harness::Codex => None,
     }
@@ -80,6 +81,7 @@ fn local_harness_setup_state_with_cli_resolver(
         | Harness::Gemini
         | Harness::Pi
         | Harness::Codex
+        | Harness::Antigravity
         | Harness::Unknown => LocalHarnessSetupState::Ready,
     }
 }
