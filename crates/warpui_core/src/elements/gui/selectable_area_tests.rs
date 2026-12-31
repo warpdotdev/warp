@@ -108,10 +108,13 @@ impl SelectableElement for LayeredSelectableProbe {
     }
 }
 
+type CapturedSelectionUpdates = Rc<RefCell<Vec<(Option<String>, bool)>>>;
+
 #[derive(Default)]
 struct ScrollableSelectionView {
     selection_handle: SelectionHandle,
     captured_selection: Rc<RefCell<Option<Option<String>>>>,
+    captured_updates: CapturedSelectionUpdates,
 }
 
 impl Entity for ScrollableSelectionView {
@@ -125,12 +128,16 @@ impl crate::core::View for ScrollableSelectionView {
 
     fn render(&self, _: &AppContext) -> Box<dyn Element> {
         let captured_selection = self.captured_selection.clone();
+        let captured_updates = self.captured_updates.clone();
         // Mirrors the element sandwich around collapsible reasoning block bodies: an
         // EventHandler wrapping a clipped scrollable.
         SelectableArea::new(
             self.selection_handle.clone(),
             move |args, _, _| {
-                *captured_selection.borrow_mut() = Some(args.selection);
+                *captured_selection.borrow_mut() = Some(args.selection.clone());
+                captured_updates
+                    .borrow_mut()
+                    .push((args.selection, args.is_selection_complete));
             },
             EventHandler::new(
                 NewScrollable::vertical(
@@ -217,5 +224,79 @@ fn selection_starts_on_content_painted_in_child_layers() {
             "the drag should have produced a selection from the layered child",
         );
         assert!(!selection_handle.is_selecting());
+    });
+}
+
+#[test]
+fn selection_completion_flag_only_set_when_active_selection_ends() {
+    App::test((), |mut app| async move {
+        let (window_id, view) = app.add_window(WindowStyle::NotStealFocus, |_| {
+            ScrollableSelectionView::default()
+        });
+        let captured_updates = view.read(&app, |view, _| view.captured_updates.clone());
+
+        let root_view_id = view.id();
+        app.update(move |ctx| {
+            let mut presenter = Presenter::new(window_id);
+            let mut updated = EntityIdSet::default();
+            updated.insert(root_view_id);
+            presenter.invalidate(
+                WindowInvalidation {
+                    updated,
+                    ..Default::default()
+                },
+                ctx,
+            );
+            presenter.build_scene(vec2f(200., 200.), 1., None, ctx);
+            let presenter = Rc::new(RefCell::new(presenter));
+
+            ctx.simulate_window_event(
+                Event::LeftMouseDown {
+                    position: vec2f(10., 10.),
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    is_first_mouse: false,
+                },
+                window_id,
+                presenter.clone(),
+            );
+            ctx.simulate_window_event(
+                Event::LeftMouseDragged {
+                    position: vec2f(60., 10.),
+                    modifiers: Default::default(),
+                },
+                window_id,
+                presenter.clone(),
+            );
+            ctx.simulate_window_event(
+                Event::LeftMouseUp {
+                    position: vec2f(60., 10.),
+                    modifiers: Default::default(),
+                },
+                window_id,
+                presenter.clone(),
+            );
+            // A stray mouse-up when no selection drag is active must not report completion.
+            ctx.simulate_window_event(
+                Event::LeftMouseUp {
+                    position: vec2f(60., 10.),
+                    modifiers: Default::default(),
+                },
+                window_id,
+                presenter,
+            );
+        });
+
+        let updates = captured_updates.borrow();
+        assert_eq!(
+            updates.as_slice(),
+            &[
+                (Some("probe".to_string()), false),
+                (Some("probe".to_string()), false),
+                (Some("probe".to_string()), true),
+                (Some("probe".to_string()), false),
+            ],
+            "only the LeftMouseUp ending an active drag should set is_selection_complete",
+        );
     });
 }

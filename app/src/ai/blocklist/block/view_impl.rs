@@ -1249,7 +1249,9 @@ impl View for AIBlock {
                 *selected_text.write() = selection_args
                     .selection
                     .filter(|selection| !selection.is_empty());
-                ctx.dispatch_typed_action(AIBlockAction::SelectText);
+                ctx.dispatch_typed_action(AIBlockAction::SelectText {
+                    is_complete: selection_args.is_selection_complete,
+                });
             },
             SavePosition::new(content.finish(), self.saved_position_id().as_str()).finish(),
         )
@@ -1264,7 +1266,7 @@ impl View for AIBlock {
             ))
         })
         .on_selection_updated(|ctx, _| {
-            ctx.dispatch_typed_action(AIBlockAction::SelectText);
+            ctx.dispatch_typed_action(AIBlockAction::SelectText { is_complete: false });
         });
 
         if FeatureFlag::RectSelection.is_enabled() {
