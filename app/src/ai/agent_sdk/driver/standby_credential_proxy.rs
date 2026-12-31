@@ -4,11 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::Duration;
 
-use command::blocking::Command;
-use instant::Instant;
-
 use anyhow::{Context as _, Result, anyhow, bail};
 use base64::Engine as _;
+use command::blocking::Command;
+use instant::Instant;
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use url::Url;
