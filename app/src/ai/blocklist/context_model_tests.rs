@@ -60,16 +60,39 @@ impl BlocklistAIContextModel {
 }
 
 #[test]
-fn only_interactive_launches_auto_attach_commands() {
+fn headless_sessions_only_auto_attach_viewer_commands() {
     App::test((), |mut app| async move {
-        let _flag = FeatureFlag::AgentViewBlockContext.override_enabled(true);
+        let enabled = FeatureFlag::AgentViewBlockContext.override_enabled(true);
         let driver = app.add_model(|ctx| AppExecutionMode::new(ExecutionMode::Sdk, true, ctx));
         let desktop = app.add_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
         let tui = app.add_model(|ctx| AppExecutionMode::new(ExecutionMode::Tui, false, ctx));
 
-        assert!(!driver.read(&app, |mode, _| super::should_auto_attach_commands(mode)));
-        assert!(desktop.read(&app, |mode, _| super::should_auto_attach_commands(mode)));
-        assert!(tui.read(&app, |mode, _| super::should_auto_attach_commands(mode)));
+        assert!(
+            !driver.read(&app, |mode, _| super::should_auto_attach_commands(
+                mode, false
+            ))
+        );
+        assert!(
+            driver.read(&app, |mode, _| super::should_auto_attach_commands(
+                mode, true
+            ))
+        );
+        assert!(
+            desktop.read(&app, |mode, _| super::should_auto_attach_commands(
+                mode, false
+            ))
+        );
+        assert!(tui.read(&app, |mode, _| super::should_auto_attach_commands(
+            mode, false
+        )));
+
+        drop(enabled);
+        let _disabled = FeatureFlag::AgentViewBlockContext.override_enabled(false);
+        assert!(
+            !driver.read(&app, |mode, _| super::should_auto_attach_commands(
+                mode, true
+            ))
+        );
     });
 }
 

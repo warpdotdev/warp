@@ -151,9 +151,9 @@ pub fn block_context_from_terminal_model(
     })
 }
 
-fn should_auto_attach_commands(mode: &AppExecutionMode) -> bool {
+fn should_auto_attach_commands(mode: &AppExecutionMode, requested_by_viewer: bool) -> bool {
     // A headless driver's terminal also runs checkout and setup commands on behalf of the platform.
-    FeatureFlag::AgentViewBlockContext.is_enabled() && !mode.is_headless()
+    FeatureFlag::AgentViewBlockContext.is_enabled() && (!mode.is_headless() || requested_by_viewer)
 }
 
 impl BlocklistAIContextModel {
@@ -177,11 +177,13 @@ impl BlocklistAIContextModel {
                 }) => {
                     // If AgentViewBlockContext is enabled and we're in agent view, track user-executed
                     // blocks for auto-attachment as context.
-                    if should_auto_attach_commands(AppExecutionMode::as_ref(ctx))
-                        && me
-                            .conversation_selection
-                            .as_ref(ctx)
-                            .is_conversation_fullscreen(ctx)
+                    if should_auto_attach_commands(
+                        AppExecutionMode::as_ref(ctx),
+                        user_block_completed.requested_by_viewer,
+                    ) && me
+                        .conversation_selection
+                        .as_ref(ctx)
+                        .is_conversation_fullscreen(ctx)
                         && !user_block_completed.was_part_of_agent_interaction
                     {
                         me.auto_attached_agent_view_user_block_ids
