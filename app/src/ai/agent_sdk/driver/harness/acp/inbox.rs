@@ -11,8 +11,8 @@ use crate::ai::agent::BaseUserQuery;
 use crate::ai::blocklist::ExternalHarnessPrompt;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::{
-    PendingAgentInput, PendingLifecycleEventDetail, PendingLifecycleEventType,
-    UndeliveredAgentMessage,
+    DeliveredAgentInputs, PendingAgentInput, PendingLifecycleEventDetail,
+    PendingLifecycleEventType, UndeliveredAgentMessage,
 };
 
 const RETRY_DELAY: Duration = Duration::from_secs(1);
@@ -177,17 +177,18 @@ async fn drain_pending_inputs(
             }
         }
 
-        let mut message_ids = Vec::new();
-        let mut lifecycle_event_ids = Vec::new();
+        let mut delivered = DeliveredAgentInputs::default();
         for input in inputs {
             match input {
-                PendingAgentInput::Message { id, .. } => message_ids.push(id),
-                PendingAgentInput::LifecycleEvent { id, .. } => lifecycle_event_ids.push(id),
+                PendingAgentInput::Message { id, .. } => delivered.message_ids.push(id),
+                PendingAgentInput::LifecycleEvent { id, .. } => {
+                    delivered.lifecycle_event_ids.push(id)
+                }
             }
         }
         loop {
             match server
-                .mark_agent_inputs_delivered_for_task(task_id, &message_ids, &lifecycle_event_ids)
+                .mark_agent_inputs_delivered_for_task(task_id, &delivered)
                 .await
             {
                 Ok(()) => break,

@@ -232,6 +232,7 @@ pub(super) fn convert_input(
                                     origin: attribution.origin,
                                     author: attribution.author,
                                     source_message: attribution.source_message,
+                                    followup_ids: attribution.followup_ids,
                                 }
                             }),
                         },

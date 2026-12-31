@@ -195,6 +195,7 @@ use crate::ai_assistant::requests::GenerateDialogueResult;
 use crate::ai_assistant::utils::TranscriptPart;
 use crate::ai_assistant::{AIGeneratedCommand, GenerateCommandsFromNaturalLanguageError};
 use crate::drive::workflows::ai_assist::{GeneratedCommandMetadata, GeneratedCommandMetadataError};
+use crate::server::retry_strategies::{is_transient_http_error, with_bounded_retry_using};
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::block::SerializedBlock;
 #[cfg(not(feature = "agent_mode_evals"))]
@@ -582,10 +583,25 @@ pub struct AgentMessageHeader {
     pub read_at: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-struct MarkAgentInputsDeliveredRequest<'a> {
-    message_ids: &'a [String],
-    lifecycle_event_ids: &'a [String],
+/// Attempts to confirm a delivery before giving up, spanning about a minute of backoff.
+pub(crate) const DELIVERY_CONFIRMATION_MAX_ATTEMPTS: usize = 8;
+
+/// IDs of the durable inputs a run's agent has received.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct DeliveredAgentInputs {
+    pub message_ids: Vec<String>,
+    pub lifecycle_event_ids: Vec<String>,
+    /// Omitted when empty so servers that predate the field still accept the request.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub followup_ids: Vec<String>,
+}
+
+impl DeliveredAgentInputs {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.message_ids.is_empty()
+            && self.lifecycle_event_ids.is_empty()
+            && self.followup_ids.is_empty()
+    }
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -2525,22 +2541,29 @@ impl ServerApi {
     pub(crate) async fn mark_agent_inputs_delivered_for_task(
         &self,
         task_id: &AmbientAgentTaskId,
-        message_ids: &[String],
-        lifecycle_event_ids: &[String],
+        inputs: &DeliveredAgentInputs,
     ) -> anyhow::Result<()> {
-        if message_ids.is_empty() && lifecycle_event_ids.is_empty() {
+        if inputs.is_empty() {
             return Ok(());
         }
-        self.post_public_api_response_for_task(
-            task_id,
-            "harness-support/inputs/delivered",
-            &MarkAgentInputsDeliveredRequest {
-                message_ids,
-                lifecycle_event_ids,
-            },
-        )
-        .await?;
+        self.post_public_api_response_for_task(task_id, "harness-support/inputs/delivered", inputs)
+            .await?;
         Ok(())
+    }
+
+    /// Like [`Self::mark_agent_inputs_delivered_for_task`], retrying transient failures.
+    pub(crate) async fn confirm_agent_inputs_delivered_for_task(
+        &self,
+        task_id: &AmbientAgentTaskId,
+        inputs: &DeliveredAgentInputs,
+    ) -> anyhow::Result<()> {
+        with_bounded_retry_using(
+            "confirm agent inputs delivered",
+            DELIVERY_CONFIRMATION_MAX_ATTEMPTS,
+            is_transient_http_error,
+            || self.mark_agent_inputs_delivered_for_task(task_id, inputs),
+        )
+        .await
     }
 
     pub(crate) async fn read_agent_message_for_task(

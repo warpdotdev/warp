@@ -18,12 +18,12 @@ use super::{
     AIClient, AgentMessageHeader, AgentRunEvent, AgentRunEventKind, AgentSource,
     AmbientAgentTaskState, Artifact, ArtifactDownloadResponse, ArtifactType,
     CONNECTED_SELF_HOSTED_WORKERS_PATH, ConnectedSelfHostedWorker, CreateAgentRequest,
-    ExecutionLocation, ForkConversationResponse, ListConnectedSelfHostedWorkersResponse,
-    ListRunsResponse, PrepareAttachmentUploadsResponse, ReadAgentMessageResponse,
-    RunFollowupRequest, RunSortBy, RunSortOrder, SendAgentMessageRequest, SpawnAgentRequest,
-    TaskGitCredentialsError, TaskListFilter, TaskStatusUpdate, UploadFieldValue, UserQueryMode,
-    agent_task_status_message_input, build_fork_conversation_url, build_list_agent_runs_url,
-    build_run_followup_url, is_unknown_git_credential_schema_error,
+    DeliveredAgentInputs, ExecutionLocation, ForkConversationResponse,
+    ListConnectedSelfHostedWorkersResponse, ListRunsResponse, PrepareAttachmentUploadsResponse,
+    ReadAgentMessageResponse, RunFollowupRequest, RunSortBy, RunSortOrder, SendAgentMessageRequest,
+    SpawnAgentRequest, TaskGitCredentialsError, TaskListFilter, TaskStatusUpdate, UploadFieldValue,
+    UserQueryMode, agent_task_status_message_input, build_fork_conversation_url,
+    build_list_agent_runs_url, build_run_followup_url, is_unknown_git_credential_schema_error,
 };
 use crate::server::server_api::presigned_upload::upload_to_target;
 use crate::server::team_scope::RequestTeamScope;
@@ -459,7 +459,8 @@ fn mark_agent_inputs_delivered_for_task_posts_batch_payload_and_skips_empty_batc
     let api = execution_bootstrap_server_api();
 
     // Empty batches must not issue a network request.
-    block_on(api.mark_agent_inputs_delivered_for_task(&task_id, &[], &[])).unwrap();
+    block_on(api.mark_agent_inputs_delivered_for_task(&task_id, &DeliveredAgentInputs::default()))
+        .unwrap();
 
     for status in [200, 204] {
         let request = {
@@ -478,8 +479,11 @@ fn mark_agent_inputs_delivered_for_task_posts_batch_payload_and_skips_empty_batc
         };
         block_on(api.mark_agent_inputs_delivered_for_task(
             &task_id,
-            &["msg-1".to_string()],
-            &["evt-1".to_string(), "evt-2".to_string()],
+            &DeliveredAgentInputs {
+                message_ids: vec!["msg-1".to_string()],
+                lifecycle_event_ids: vec!["evt-1".to_string(), "evt-2".to_string()],
+                followup_ids: Vec::new(),
+            },
         ))
         .unwrap();
         request.assert();
@@ -496,10 +500,37 @@ fn mark_agent_inputs_delivered_for_task_posts_batch_payload_and_skips_empty_batc
             .create()
     };
     assert!(
-        block_on(api.mark_agent_inputs_delivered_for_task(&task_id, &["msg-1".to_string()], &[]))
-            .is_err()
+        block_on(api.mark_agent_inputs_delivered_for_task(
+            &task_id,
+            &DeliveredAgentInputs {
+                message_ids: vec!["msg-1".to_string()],
+                ..Default::default()
+            },
+        ))
+        .is_err()
     );
     failed.assert();
+}
+
+#[test]
+fn delivered_followup_ids_are_sent_only_when_present() {
+    let inputs = DeliveredAgentInputs {
+        followup_ids: vec!["followup-1".to_string()],
+        ..Default::default()
+    };
+    assert!(!inputs.is_empty());
+    assert_eq!(
+        serde_json::to_value(&inputs).unwrap(),
+        json!({
+            "message_ids": [],
+            "lifecycle_event_ids": [],
+            "followup_ids": ["followup-1"]
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(DeliveredAgentInputs::default()).unwrap(),
+        json!({ "message_ids": [], "lifecycle_event_ids": [] })
+    );
 }
 
 #[test]

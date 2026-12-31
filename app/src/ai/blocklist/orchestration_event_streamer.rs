@@ -6,6 +6,7 @@ use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::anyhow;
 use async_trait::async_trait;
 use futures::channel::mpsc;
+use futures::future::join_all;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_multi_agent_api as api;
@@ -23,15 +24,20 @@ use super::orchestration_events::{
 use crate::ai::agent::conversation::{
     AIAgentHarness, AIConversation, ConversationStatus, LocalChildRestorationStatus,
 };
-use crate::ai::agent::{AIAgentExchangeId, AIAgentOutputMessageType, ReceivedMessageInput};
+use crate::ai::agent::{
+    AIAgentExchange, AIAgentExchangeId, AIAgentOutputMessageType, MessageId, ReceivedMessageInput,
+};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::agent_events::{
     AgentEventConsumer, AgentEventConsumerControlFlow, AgentEventDriverConfig, AgentEventFilter,
     AgentMessageEventMetadata, MessageHydrator, ServerApiAgentEventSource, run_agent_event_driver,
 };
 use crate::ai::ambient_agents::discovery::list_direct_children;
-use crate::server::retry_strategies::is_transient_http_error;
-use crate::server::server_api::ai::{AIClient, AgentRunEvent, AgentRunEventKind};
+use crate::server::retry_strategies::{is_transient_http_error, with_bounded_retry_using};
+use crate::server::server_api::ai::{
+    AIClient, AgentRunEvent, AgentRunEventKind, DELIVERY_CONFIRMATION_MAX_ATTEMPTS,
+    DeliveredAgentInputs,
+};
 use crate::server::server_api::{ServerApi, ServerApiProvider};
 
 mod restored_children;
@@ -210,6 +216,9 @@ struct ConversationStreamState {
     /// Lifecycle event IDs already confirmed delivered (or in flight), so repeated updates of a
     /// streaming exchange do not reissue the same confirmation.
     confirmed_lifecycle_event_ids: HashSet<String>,
+    /// Follow-up IDs already confirmed delivered (or in flight), so repeated updates of a
+    /// streaming exchange do not reissue the same confirmation.
+    confirmed_followup_ids: HashSet<String>,
     /// Local consumers (terminal pane id for an open agent view, driver
     /// model id for `agent_sdk`) that need events delivered to this
     /// conversation.
@@ -234,6 +243,60 @@ struct ConversationStreamState {
     /// Primary-mode child tracker for this orchestrator family. `None` until
     /// the family drain creates one on the first batch it handles.
     tracker: Option<OrchestrationChildTracker>,
+}
+
+impl ConversationStreamState {
+    /// Marks `observed` as confirmed and returns the inputs that were not already.
+    fn claim_unconfirmed(&mut self, observed: DeliveredAgentInputs) -> DeliveredAgentInputs {
+        fn claim(confirmed: &mut HashSet<String>, ids: Vec<String>) -> Vec<String> {
+            ids.into_iter()
+                .filter(|id| confirmed.insert(id.clone()))
+                .collect()
+        }
+        DeliveredAgentInputs {
+            message_ids: claim(&mut self.confirmed_message_ids, observed.message_ids),
+            lifecycle_event_ids: claim(
+                &mut self.confirmed_lifecycle_event_ids,
+                observed.lifecycle_event_ids,
+            ),
+            followup_ids: claim(&mut self.confirmed_followup_ids, observed.followup_ids),
+        }
+    }
+
+    /// Forgets inputs whose confirmation failed, so a later exchange update tries them again.
+    fn release_unconfirmed(&mut self, failed: &DeliveredAgentInputs) {
+        for id in &failed.message_ids {
+            self.confirmed_message_ids.remove(id);
+        }
+        for id in &failed.lifecycle_event_ids {
+            self.confirmed_lifecycle_event_ids.remove(id);
+        }
+        for id in &failed.followup_ids {
+            self.confirmed_followup_ids.remove(id);
+        }
+    }
+}
+
+/// The follow-ups delivered by the user queries the server echoed into `exchange`.
+fn echoed_followup_ids(conversation: &AIConversation, exchange: &AIAgentExchange) -> Vec<String> {
+    conversation
+        .all_tasks()
+        .flat_map(|task| task.messages())
+        .filter_map(|message| {
+            let query = match message.message.as_ref()? {
+                api::message::Message::UserQuery(query) => query,
+                api::message::Message::InvokeSkill(skill) => skill.user_query.as_ref()?,
+                _ => return None,
+            };
+            (!query.followup_ids.is_empty()
+                && exchange
+                    .added_message_ids
+                    .contains(&MessageId::new(message.id.clone())))
+            .then_some(&query.followup_ids)
+        })
+        .flatten()
+        .cloned()
+        .collect()
 }
 
 /// Per-orchestrator SSE stream state. Parallels [`ConversationStreamState`]
@@ -1755,7 +1818,7 @@ impl OrchestrationEventStreamer {
 
     /// Confirms delivery of every agent message (and, when session lifecycle events are enabled,
     /// every lifecycle event) echoed in the exchange's output, so inputs injected outside the event
-    /// stream are not redelivered later.
+    /// stream are not redelivered later, and of every follow-up whose user query the server echoed.
     fn on_streaming_exchange_updated(
         &mut self,
         conversation_id: AIConversationId,
@@ -1778,13 +1841,15 @@ impl OrchestrationEventStreamer {
         let run_id = conversation.run_id().unwrap_or_default();
         let use_batch_endpoint = self.server_api.uses_session_lifecycle_events(&run_id);
 
-        let mut observed_message_ids = Vec::new();
-        let mut observed_lifecycle_event_ids = Vec::new();
+        let mut observed = DeliveredAgentInputs {
+            followup_ids: echoed_followup_ids(conversation, exchange),
+            ..Default::default()
+        };
         if let Some(output) = exchange.output_status.output() {
             for msg in &output.get().messages {
                 match &msg.message {
                     AIAgentOutputMessageType::MessagesReceivedFromAgents { messages } => {
-                        observed_message_ids.extend(
+                        observed.message_ids.extend(
                             messages
                                 .iter()
                                 .filter(|received| !received.message_id.is_empty())
@@ -1794,7 +1859,8 @@ impl OrchestrationEventStreamer {
                     AIAgentOutputMessageType::EventsFromAgents { event_ids }
                         if use_batch_endpoint =>
                     {
-                        observed_lifecycle_event_ids
+                        observed
+                            .lifecycle_event_ids
                             .extend(event_ids.iter().filter(|id| !id.is_empty()).cloned());
                     }
                     AIAgentOutputMessageType::EventsFromAgents { .. }
@@ -1814,103 +1880,116 @@ impl OrchestrationEventStreamer {
             }
         }
 
-        if use_batch_endpoint {
-            if observed_message_ids.is_empty() && observed_lifecycle_event_ids.is_empty() {
-                return;
-            }
-            let Ok(task_id) = run_id.parse::<AmbientAgentTaskId>() else {
-                log::warn!(
-                    "Cannot batch-confirm delivery for {conversation_id:?}: invalid run_id={run_id:?}"
-                );
-                return;
-            };
-            let (newly_confirmed_message_ids, newly_confirmed_lifecycle_event_ids) = {
-                let stream = self.streams.entry(conversation_id).or_default();
-                let new_messages: Vec<String> = observed_message_ids
-                    .into_iter()
-                    .filter(|id| stream.confirmed_message_ids.insert(id.clone()))
-                    .collect();
-                let new_events: Vec<String> = observed_lifecycle_event_ids
-                    .into_iter()
-                    .filter(|id| stream.confirmed_lifecycle_event_ids.insert(id.clone()))
-                    .collect();
-                (new_messages, new_events)
-            };
-            if newly_confirmed_message_ids.is_empty()
-                && newly_confirmed_lifecycle_event_ids.is_empty()
-            {
-                return;
-            }
+        let individually_confirmed = if use_batch_endpoint {
+            Vec::new()
+        } else {
+            std::mem::take(&mut observed.message_ids)
+        };
+        self.confirm_inputs_delivered(conversation_id, &run_id, observed, ctx);
+        self.confirm_messages_delivered(conversation_id, &run_id, individually_confirmed, ctx);
+    }
 
-            let server_api = self.server_api.clone();
-            ctx.spawn(
-                async move {
-                    let result = server_api
-                        .mark_agent_inputs_delivered_for_task(
-                            &task_id,
-                            &newly_confirmed_message_ids,
-                            &newly_confirmed_lifecycle_event_ids,
-                        )
-                        .await;
-                    (
-                        result,
-                        newly_confirmed_message_ids,
-                        newly_confirmed_lifecycle_event_ids,
-                    )
-                },
-                move |me, (result, message_ids, lifecycle_event_ids), _| {
-                    if let Err(err) = result {
-                        log::warn!(
-                            "Failed to confirm delivery for {} agent message(s) and {} lifecycle event(s): {err:#}",
-                            message_ids.len(),
-                            lifecycle_event_ids.len(),
-                        );
-                        // Remove failed IDs so a subsequent exchange update retries confirmation.
-                        if let Some(stream) = me.streams.get_mut(&conversation_id) {
-                            for id in &message_ids {
-                                stream.confirmed_message_ids.remove(id);
-                            }
-                            for id in &lifecycle_event_ids {
-                                stream.confirmed_lifecycle_event_ids.remove(id);
-                            }
-                        }
-                    }
-                },
+    fn confirm_inputs_delivered(
+        &mut self,
+        conversation_id: AIConversationId,
+        run_id: &str,
+        observed: DeliveredAgentInputs,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if observed.is_empty() {
+            return;
+        }
+        let Ok(task_id) = run_id.parse::<AmbientAgentTaskId>() else {
+            log::warn!(
+                "Cannot batch-confirm delivery for {conversation_id:?}: invalid run_id={run_id:?}"
             );
             return;
-        }
-
-        if observed_message_ids.is_empty() {
-            return;
-        }
-
-        let newly_confirmed_ids: Vec<String> = {
-            let confirmed = &mut self
-                .streams
-                .entry(conversation_id)
-                .or_default()
-                .confirmed_message_ids;
-            observed_message_ids
-                .into_iter()
-                .filter(|id| confirmed.insert(id.clone()))
-                .collect()
         };
-        if newly_confirmed_ids.is_empty() {
+        let inputs = self
+            .streams
+            .entry(conversation_id)
+            .or_default()
+            .claim_unconfirmed(observed);
+        if inputs.is_empty() {
             return;
         }
 
-        let hydrator = self.message_hydrator_for_run_id(&run_id);
+        let server_api = self.server_api.clone();
         ctx.spawn(
             async move {
-                hydrator
-                    .mark_messages_delivered_best_effort(
-                        newly_confirmed_ids.iter().map(String::as_str),
-                    )
-                    .await
+                let result = server_api
+                    .confirm_agent_inputs_delivered_for_task(&task_id, &inputs)
+                    .await;
+                (result, inputs)
             },
-            |_, failures, _| {
-                for (message_id, err) in failures {
-                    log::warn!("Failed to confirm message delivery for {message_id}: {err:#}");
+            move |me, (result, inputs), _| {
+                if let Err(err) = result {
+                    log::warn!(
+                        "Failed to confirm delivery for {} agent message(s), {} lifecycle event(s) and {} follow-up(s): {err:#}",
+                        inputs.message_ids.len(),
+                        inputs.lifecycle_event_ids.len(),
+                        inputs.followup_ids.len(),
+                    );
+                    if let Some(stream) = me.streams.get_mut(&conversation_id) {
+                        stream.release_unconfirmed(&inputs);
+                    }
+                }
+            },
+        );
+    }
+
+    /// Confirms messages one at a time, for servers without the batch endpoint's orchestration
+    /// support.
+    fn confirm_messages_delivered(
+        &mut self,
+        conversation_id: AIConversationId,
+        run_id: &str,
+        message_ids: Vec<String>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if message_ids.is_empty() {
+            return;
+        }
+        let claimed = self
+            .streams
+            .entry(conversation_id)
+            .or_default()
+            .claim_unconfirmed(DeliveredAgentInputs {
+                message_ids,
+                ..Default::default()
+            });
+        if claimed.is_empty() {
+            return;
+        }
+
+        let hydrator = self.message_hydrator_for_run_id(run_id);
+        ctx.spawn(
+            async move {
+                join_all(claimed.message_ids.into_iter().map(|message_id| {
+                    let hydrator = &hydrator;
+                    async move {
+                        let result = with_bounded_retry_using(
+                            "confirm agent message delivered",
+                            DELIVERY_CONFIRMATION_MAX_ATTEMPTS,
+                            is_transient_http_error,
+                            || hydrator.mark_message_delivered(&message_id),
+                        )
+                        .await;
+                        (message_id, result)
+                    }
+                }))
+                .await
+            },
+            move |me, results, _| {
+                let mut failed = DeliveredAgentInputs::default();
+                for (message_id, result) in results {
+                    if let Err(err) = result {
+                        log::warn!("Failed to confirm message delivery for {message_id}: {err:#}");
+                        failed.message_ids.push(message_id);
+                    }
+                }
+                if let Some(stream) = me.streams.get_mut(&conversation_id) {
+                    stream.release_unconfirmed(&failed);
                 }
             },
         );
