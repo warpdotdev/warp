@@ -1,9 +1,8 @@
+use reqwest::StatusCode;
 use reqwest::header::{HeaderMap, HeaderValue};
-use reqwest::{StatusCode, Url};
 
 use super::{
-    SSO_REQUIRED_HEADER, SsoRequired, build_sso_sign_in_url, is_valid_sso_organization_id,
-    parse_sso_required_response,
+    SSO_REQUIRED_HEADER, SsoRequired, is_valid_sso_organization_id, parse_sso_required_response,
 };
 
 #[test]
@@ -100,56 +99,4 @@ fn parse_sso_required_response_sanitizes_empty_malformed_and_duplicate_headers()
             organization_id: None,
         })
     );
-}
-
-#[test]
-fn build_sso_sign_in_url_embeds_validated_org_and_desktop_redirect() {
-    let built = build_sso_sign_in_url(
-        "https://app.warp.dev",
-        "warp",
-        "state-123",
-        Some("org_01ABC123"),
-    );
-    let parsed = Url::parse(&built).unwrap();
-    assert_eq!(
-        parsed.origin().ascii_serialization(),
-        "https://app.warp.dev"
-    );
-    assert_eq!(parsed.path(), "/auth/sso/start");
-
-    let params: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
-    assert_eq!(params.get("org").map(String::as_str), Some("org_01ABC123"));
-    let redirect = Url::parse(params.get("redirectUrl").unwrap()).unwrap();
-    assert_eq!(
-        redirect.origin().ascii_serialization(),
-        "https://app.warp.dev"
-    );
-    assert_eq!(redirect.path(), "/logged_in/remote");
-    let redirect_params: std::collections::HashMap<_, _> =
-        redirect.query_pairs().into_owned().collect();
-    assert_eq!(
-        redirect_params.get("scheme").map(String::as_str),
-        Some("warp")
-    );
-    assert_eq!(
-        redirect_params.get("state").map(String::as_str),
-        Some("state-123")
-    );
-}
-
-#[test]
-fn build_sso_sign_in_url_falls_back_to_desktop_login_when_org_missing_or_invalid() {
-    for org in [
-        None,
-        Some(""),
-        Some("org_bad&redirectUrl=https://evil.example"),
-    ] {
-        let built = build_sso_sign_in_url("https://app.warp.dev", "warp", "state-456", org);
-        let parsed = Url::parse(&built).unwrap();
-        assert_eq!(parsed.path(), "/login/remote");
-        let params: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(params.get("scheme").map(String::as_str), Some("warp"));
-        assert_eq!(params.get("state").map(String::as_str), Some("state-456"));
-        assert!(!params.contains_key("org"));
-    }
 }

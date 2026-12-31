@@ -379,7 +379,7 @@ fn test_anonymous_linking_url_falls_back_to_sign_in_when_reauth_needed() {
 }
 
 #[test]
-fn test_sso_required_deduplicates_events_and_builds_bound_sso_url() {
+fn test_sso_required_deduplicates_events_and_clears_on_logout() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);
         app.update(|ctx| {
@@ -405,29 +405,22 @@ fn test_sso_required_deduplicates_events_and_builds_bound_sso_url() {
 
         assert_eq!(sso_event_count.load(std::sync::atomic::Ordering::SeqCst), 1);
 
-        let url = auth_manager_handle.update(&mut app, |auth_manager, _| {
-            let url = auth_manager.sso_sign_in_url();
+        let (url, pending_state) = auth_manager_handle.update(&mut app, |auth_manager, _| {
+            let url = auth_manager.sign_in_url();
             let pending_state = auth_manager
                 .pending_auth_state
                 .clone()
-                .expect("sso_sign_in_url should bind pending_auth_state");
+                .expect("sign_in_url should bind pending_auth_state");
             (url, pending_state)
         });
-        let (url, pending_state) = url;
         let parsed = url::Url::parse(&url).unwrap();
-        assert_eq!(parsed.path(), "/auth/sso/start");
+        assert_eq!(parsed.path(), "/login/remote");
         let params: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(params.get("org").map(String::as_str), Some("org_01ABC"));
-        let redirect = url::Url::parse(params.get("redirectUrl").unwrap()).unwrap();
-        assert_eq!(redirect.path(), "/logged_in/remote");
-        let redirect_params: std::collections::HashMap<_, _> =
-            redirect.query_pairs().into_owned().collect();
         assert_eq!(
-            redirect_params.get("state").map(String::as_str),
+            params.get("state").map(String::as_str),
             Some(pending_state.as_str())
         );
 
-        // Logout clears sso_required and pending_auth_state.
         auth_manager_handle.update(&mut app, |auth_manager, ctx| {
             auth_manager.log_out(ctx);
             assert!(auth_manager.pending_auth_state.is_none());
@@ -441,13 +434,8 @@ fn test_sso_required_deduplicates_events_and_builds_bound_sso_url() {
             );
         });
 
-        // Without an org ID, sso_sign_in_url falls back to standard desktop login.
         auth_manager_handle.update(&mut app, |auth_manager, ctx| {
             auth_manager.set_sso_required(None, ctx);
-            let fallback_url = auth_manager.sso_sign_in_url();
-            let parsed = url::Url::parse(&fallback_url).unwrap();
-            assert_eq!(parsed.path(), "/login/remote");
-            assert!(auth_manager.pending_auth_state.is_some());
         });
         assert_eq!(sso_event_count.load(std::sync::atomic::Ordering::SeqCst), 2);
     });

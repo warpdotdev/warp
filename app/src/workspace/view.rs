@@ -22514,7 +22514,7 @@ impl Workspace {
             secondary_button: None,
             button: Some(WorkspaceBannerButtonDetails {
                 text: "Sign in with SSO".into(),
-                action: WorkspaceAction::SsoReauth,
+                action: WorkspaceAction::Reauth,
                 variant: BannerButtonVariant::Outlined,
                 icon: None,
                 more_info_button_action: None,
@@ -25515,13 +25515,6 @@ impl TypedActionView for Workspace {
                 AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
                     let sign_in_url = auth_manager.sign_in_url();
                     ctx.open_url(&sign_in_url);
-                });
-                send_telemetry_from_ctx!(TelemetryEvent::InitiateReauth, ctx);
-            }
-            SsoReauth => {
-                AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
-                    let sso_sign_in_url = auth_manager.sso_sign_in_url();
-                    ctx.open_url(&sso_sign_in_url);
                 });
                 send_telemetry_from_ctx!(TelemetryEvent::InitiateReauth, ctx);
             }

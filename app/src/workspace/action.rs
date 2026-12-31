@@ -436,7 +436,6 @@ pub enum WorkspaceAction {
         position: Vector2F,
     },
     Reauth,
-    SsoReauth,
     SignupAnonymousUser,
     SignInAnonymousWebUser,
     OpenLink(String),
@@ -1125,7 +1124,6 @@ impl WorkspaceAction {
             | OpenHeaderToolbarEditor
             | ShowHeaderToolbarContextMenu { .. }
             | Reauth
-            | SsoReauth
             | SignupAnonymousUser
             | LogOut
             | OpenLink(_)

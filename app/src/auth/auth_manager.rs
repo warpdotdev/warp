@@ -929,22 +929,6 @@ impl AuthManager {
         )
     }
 
-    /// Builds the browser URL for 1-click desktop SSO re-authentication and binds
-    /// `pending_auth_state` so the deep-link callback can replace the stale session.
-    pub fn sso_sign_in_url(&mut self) -> String {
-        let state = self.generate_auth_state();
-        let organization_id = self
-            .auth_state
-            .sso_required()
-            .and_then(|sso| sso.organization_id);
-        http_client::sso::build_sso_sign_in_url(
-            &ChannelState::server_root_url(),
-            ChannelState::url_scheme(),
-            &state,
-            organization_id.as_deref(),
-        )
-    }
-
     /// The upgrade confirmation page will kick the user back to the app with a refresh token
     /// if we send a `state` query param to /upgrade
     pub fn upgrade_url(&mut self) -> String {

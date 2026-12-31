@@ -1,5 +1,3 @@
-use reqwest::Url;
-
 /// Response header warp-server sets on 401 responses when an organization enforces SSO.
 pub const SSO_REQUIRED_HEADER: &str = "X-Warp-SSO-Required";
 
@@ -53,58 +51,6 @@ pub fn parse_sso_required_response(
         .map(str::to_owned);
 
     Some(SsoRequired { organization_id })
-}
-
-/// Builds the browser sign-in URL for desktop SSO re-authentication.
-///
-/// When `organization_id` is a valid WorkOS organization ID, targets `/auth/sso/start` with a
-/// `redirectUrl` pointing back to `/logged_in/remote` carrying `scheme` and `state`. Otherwise
-/// falls back to the standard desktop `/login/remote` URL.
-pub fn build_sso_sign_in_url(
-    server_root_url: &str,
-    url_scheme: &str,
-    state: &str,
-    organization_id: Option<&str>,
-) -> String {
-    if let Some(org_id) = organization_id.filter(|id| is_valid_sso_organization_id(id))
-        && let Ok(mut landing) = Url::parse(server_root_url)
-        && let Ok(mut start) = Url::parse(server_root_url)
-    {
-        landing.set_path("/logged_in/remote");
-        landing.set_query(None);
-        landing.set_fragment(None);
-        landing
-            .query_pairs_mut()
-            .append_pair("scheme", url_scheme)
-            .append_pair("state", state);
-
-        start.set_path("/auth/sso/start");
-        start.set_query(None);
-        start.set_fragment(None);
-        start
-            .query_pairs_mut()
-            .append_pair("org", org_id)
-            .append_pair("redirectUrl", landing.as_str());
-        return start.to_string();
-    }
-
-    if let Ok(mut fallback) = Url::parse(server_root_url) {
-        fallback.set_path("/login/remote");
-        fallback.set_query(None);
-        fallback.set_fragment(None);
-        fallback
-            .query_pairs_mut()
-            .append_pair("scheme", url_scheme)
-            .append_pair("state", state);
-        return fallback.to_string();
-    }
-
-    format!(
-        "{}/login/remote?scheme={}&state={}",
-        server_root_url.trim_end_matches('/'),
-        url_scheme,
-        state,
-    )
 }
 
 #[cfg(test)]
