@@ -133,6 +133,8 @@ integration_tests! {
     // Tests loading command history from shell histfile.
     test_command_search_loads_history,
     test_histfile_left_joined_with_persisted_history,
+    // Tests Bash's fzf query handoff.
+    test_bash_fzf_history_query,
 
     // Tests default prompt behavior.
     test_context_chips_prompt_at_bootstrap,

@@ -976,7 +976,14 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
         local result=""
         case "$_WARP_EXTERNAL_CTRL_R_WIDGET" in
           __fzf_history__)
-            result="$(__fzf_history__)"
+            local cursor_and_line="${1:-0:}"
+            local original_line
+            # A NUL delimiter keeps trailing newlines in multiline drafts.
+            IFS= read -r -d '' original_line < <(
+                warp_hex_decode_string "${cursor_and_line#*:}"
+                printf '\0'
+            )
+            result="$(READLINE_LINE="$original_line" __fzf_history__)"
             ;;
           __atuin_history)
             # Bypass atuin's own bash key-binding machinery entirely and invoke the underlying
