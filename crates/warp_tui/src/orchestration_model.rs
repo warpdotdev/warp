@@ -206,7 +206,8 @@ impl TuiOrchestrationModel {
                 | BlocklistAIHistoryEvent::NewConversationRequestComplete { .. }
                 | BlocklistAIHistoryEvent::OrchestrationConfigUpdated { .. }
                 | BlocklistAIHistoryEvent::ConversationUsageMetadataUpdated { .. }
-                | BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. } => false,
+                | BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. }
+                | BlocklistAIHistoryEvent::ToggledTurnWorkExpanded { .. } => false,
             };
 
             if topology_changed {

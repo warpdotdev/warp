@@ -323,6 +323,9 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
                     }
                     ThinkingDisplayMode::AlwaysShow => flags::THINKING_DISPLAY_ALWAYS_SHOW,
                     ThinkingDisplayMode::NeverShow => flags::THINKING_DISPLAY_NEVER_SHOW,
+                    ThinkingDisplayMode::CollapseTurnWork => {
+                        flags::THINKING_DISPLAY_COLLAPSE_TURN_WORK
+                    }
                 };
                 FixedBinding::empty(
                     mode.command_palette_description(),
@@ -4455,7 +4458,7 @@ impl SettingsWidget for ThinkingDisplayModeWidget {
     type View = WarpAgentPageView;
 
     fn search_terms(&self) -> &str {
-        "other agent thinking display reasoning collapse never show expanded"
+        "other agent thinking display reasoning collapse work commands tools never show expanded"
     }
 
     fn render(
