@@ -1419,6 +1419,7 @@ impl HarnessRunner for AcpHarnessRunner {
             steer_settle_deadline: STEER_SETTLE_DEADLINE,
             timer_factory: Arc::new(cancel_deadline),
             steering_supported,
+            detached_turn_seen: false,
             steering: None,
             awaiting_steer: VecDeque::new(),
             late_steers: Mutex::new(FuturesUnordered::new()),

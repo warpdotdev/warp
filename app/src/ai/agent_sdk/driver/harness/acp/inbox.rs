@@ -3,12 +3,13 @@ use std::time::Duration;
 
 use ai_types::AmbientAgentTaskId;
 use async_channel::{Receiver, Sender};
+use futures::StreamExt;
 use session_sharing_protocol::common::ParticipantId;
 use warpui::r#async::Timer;
 use warpui::r#async::executor::Background;
 
 use crate::ai::agent::BaseUserQuery;
-use crate::ai::blocklist::ExternalHarnessPrompt;
+use crate::ai::blocklist::{ExternalHarnessPrompt, PromptReceipt};
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::{
     DeliveredAgentInputs, PendingAgentInput, PendingLifecycleEventDetail,
@@ -49,12 +50,17 @@ pub(super) fn connect(
             }
         })
         .detach();
+    let (started, started_batches) = async_channel::unbounded();
+    background
+        .spawn(resubmit_failed_batches(prompts.clone(), started_batches))
+        .detach();
     background
         .spawn(drain(
             server,
             task_id,
             wake_receiver,
             prompts,
+            started,
             opening_context,
             ready,
         ))
@@ -62,11 +68,64 @@ pub(super) fn connect(
     (receiver, startup_ready)
 }
 
+/// A batch the agent has started on, kept until its turn finishes because the server no longer
+/// lists it as pending.
+struct StartedBatch {
+    text: String,
+    receipt: Receiver<PromptReceipt>,
+}
+
+/// Submits each started batch again whenever its turn fails, until one finishes.
+async fn resubmit_failed_batches(
+    prompts: Sender<ExternalHarnessPrompt>,
+    started: Receiver<StartedBatch>,
+) {
+    started
+        .for_each_concurrent(None, |mut batch| {
+            let prompts = &prompts;
+            async move {
+                while !finished(&batch.receipt).await {
+                    log::warn!("The turn on an agent inbox batch failed; submitting it again");
+                    Timer::after(RETRY_DELAY).await;
+                    let (prompt, receipt) = inbox_prompt(batch.text.clone());
+                    if prompts.send(prompt).await.is_err() {
+                        return;
+                    }
+                    batch.receipt = receipt;
+                }
+            }
+        })
+        .await;
+}
+
+async fn finished(receipt: &Receiver<PromptReceipt>) -> bool {
+    loop {
+        match receipt.recv().await {
+            Ok(PromptReceipt::Started) => {}
+            Ok(PromptReceipt::Finished) => return true,
+            Err(_) => return false,
+        }
+    }
+}
+
+fn inbox_prompt(text: String) -> (ExternalHarnessPrompt, Receiver<PromptReceipt>) {
+    let (sender, receipt) = async_channel::unbounded();
+    let prompt = ExternalHarnessPrompt {
+        text,
+        attachments: Vec::new(),
+        participant_id: ParticipantId::new(),
+        base: Some(BaseUserQuery::unattributed("agent_inbox_delivery")),
+        receipt: Some(sender),
+    };
+    (prompt, receipt)
+}
+
 async fn drain(
     server: Arc<ServerApi>,
     task_id: AmbientAgentTaskId,
     wakes: Receiver<()>,
     prompts: Sender<ExternalHarnessPrompt>,
+    started: Sender<StartedBatch>,
     mut opening_context: Option<String>,
     startup_ready: Sender<()>,
 ) {
@@ -77,6 +136,7 @@ async fn drain(
                 &server,
                 &task_id,
                 &prompts,
+                &started,
                 &mut opening_context,
                 &startup_ready,
             )
@@ -88,6 +148,7 @@ async fn drain(
             &server,
             &task_id,
             &prompts,
+            &started,
             &mut opening_context,
             &startup_ready,
         )
@@ -99,45 +160,41 @@ async fn drain(
 }
 
 enum SubmitOutcome {
-    Accepted,
+    Started,
     Retry,
     Closed,
 }
 
 async fn submit_inbox_prompt(
     prompts: &Sender<ExternalHarnessPrompt>,
+    started: &Sender<StartedBatch>,
     startup_ready: &Sender<()>,
     text: String,
     opening_context: &mut Option<String>,
 ) -> SubmitOutcome {
     let text = format!("{text}\n{INBOX_CONTEXT_GUIDANCE}");
     let text = with_opening_context(text, opening_context);
-    let (accepted, receipt) = async_channel::bounded(1);
-    let prompt = ExternalHarnessPrompt {
-        text,
-        attachments: Vec::new(),
-        participant_id: ParticipantId::new(),
-        base: Some(BaseUserQuery::unattributed("agent_inbox_delivery")),
-        accepted: Some(accepted),
-    };
+    let (prompt, receipt) = inbox_prompt(text.clone());
     if prompts.send(prompt).await.is_err() {
         return SubmitOutcome::Closed;
     }
     let _ = startup_ready.try_send(());
-    // ACP has no prompt registration ACK. A successful response, or an injected steer, proves
-    // acceptance; a dropped unsent prompt closes the receipt without accepting it.
+    // ACP has no prompt registration ACK. Progress, a successful response or an injected steer
+    // shows the agent has the prompt; an unsent or rejected one closes the receipt instead.
     if receipt.recv().await.is_err() {
         Timer::after(RETRY_DELAY).await;
         return SubmitOutcome::Retry;
     }
     *opening_context = None;
-    SubmitOutcome::Accepted
+    let _ = started.try_send(StartedBatch { text, receipt });
+    SubmitOutcome::Started
 }
 
 async fn drain_pending_inputs(
     server: &ServerApi,
     task_id: &AmbientAgentTaskId,
     prompts: &Sender<ExternalHarnessPrompt>,
+    started: &Sender<StartedBatch>,
     opening_context: &mut Option<String>,
     startup_ready: &Sender<()>,
 ) -> bool {
@@ -165,13 +222,14 @@ async fn drain_pending_inputs(
         if opening_context.is_some() || !inputs.iter().all(is_context_only) {
             match submit_inbox_prompt(
                 prompts,
+                started,
                 startup_ready,
                 format_pending_agent_inputs(&inputs),
                 opening_context,
             )
             .await
             {
-                SubmitOutcome::Accepted => {}
+                SubmitOutcome::Started => {}
                 SubmitOutcome::Retry => continue,
                 SubmitOutcome::Closed => return false,
             }
@@ -208,6 +266,7 @@ async fn drain_messages_only(
     server: &ServerApi,
     task_id: &AmbientAgentTaskId,
     prompts: &Sender<ExternalHarnessPrompt>,
+    started: &Sender<StartedBatch>,
     opening_context: &mut Option<String>,
     startup_ready: &Sender<()>,
 ) -> bool {
@@ -233,13 +292,14 @@ async fn drain_messages_only(
         };
         match submit_inbox_prompt(
             prompts,
+            started,
             startup_ready,
             format_agent_messages(&messages),
             opening_context,
         )
         .await
         {
-            SubmitOutcome::Accepted => {}
+            SubmitOutcome::Started => {}
             SubmitOutcome::Retry => continue,
             SubmitOutcome::Closed => return false,
         }

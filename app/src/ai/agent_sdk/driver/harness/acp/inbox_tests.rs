@@ -86,12 +86,14 @@ fn startup_drains_batches_only_after_acceptance_without_blocking_followups() {
                 attachments: Vec::new(),
                 participant_id: ParticipantId::new(),
                 base: None,
-                accepted: None,
+                receipt: None,
             })
             .await
             .unwrap();
         assert_eq!(prompts.recv().await.unwrap().text, "ordinary followup");
-        first.accepted.unwrap().send(()).await.unwrap();
+        // The rest of the inbox arrives while the first batch's turn is still running.
+        let first_turn = first.receipt.unwrap();
+        first_turn.try_send(PromptReceipt::Started).unwrap();
 
         let second = prompts.recv().await.unwrap();
         assert!(
@@ -101,7 +103,8 @@ fn startup_drains_batches_only_after_acceptance_without_blocking_followups() {
         );
         assert!(second.text.contains("message-1"));
         assert_eq!(delivered.load(Ordering::SeqCst), 1);
-        second.accepted.unwrap().send(()).await.unwrap();
+        first_turn.try_send(PromptReceipt::Finished).unwrap();
+        finish_turn(second);
         drained.recv().await.unwrap();
         assert_eq!(delivered.load(Ordering::SeqCst), 2);
         listing.assert();
@@ -109,6 +112,49 @@ fn startup_drains_batches_only_after_acceptance_without_blocking_followups() {
         retry.assert();
         drop(prompts);
         drop(incoming);
+    });
+}
+
+#[test]
+fn a_started_batch_is_submitted_again_once_per_failed_turn() {
+    futures::executor::block_on(async {
+        let (prompts, submitted) = async_channel::unbounded::<ExternalHarnessPrompt>();
+        let (started, batches) = async_channel::unbounded();
+        let (first, receipt) = inbox_prompt("batch".into());
+        started
+            .try_send(StartedBatch {
+                text: "batch".into(),
+                receipt,
+            })
+            .unwrap();
+        let (newer, newer_receipt) = inbox_prompt("newer batch".into());
+        started
+            .try_send(StartedBatch {
+                text: "newer batch".into(),
+                receipt: newer_receipt,
+            })
+            .unwrap();
+        drop(started);
+
+        let script = async {
+            let receipt = first.receipt.unwrap();
+            receipt.try_send(PromptReceipt::Started).unwrap();
+            drop(receipt);
+            finish_turn(newer);
+
+            let second = submitted.recv().await.unwrap();
+            assert_eq!(second.text, "batch");
+            drop(second);
+
+            let third = submitted.recv().await.unwrap();
+            assert_eq!(third.text, "batch");
+            finish_turn(third);
+            assert!(
+                submitted.recv().await.is_err(),
+                "finished batches are not submitted again and release the prompt channel"
+            );
+        };
+        futures::join!(resubmit_failed_batches(prompts, batches), script);
     });
 }
 
@@ -222,6 +268,12 @@ async fn negotiate_session_capabilities(
     request.assert();
 }
 
+fn finish_turn(prompt: ExternalHarnessPrompt) {
+    let receipt = prompt.receipt.unwrap();
+    receipt.try_send(PromptReceipt::Started).unwrap();
+    receipt.try_send(PromptReceipt::Finished).unwrap();
+}
+
 fn agent_wake_prompt() -> ExternalHarnessPrompt {
     use warp_multi_agent_api as api;
 
@@ -238,7 +290,7 @@ fn agent_wake_prompt() -> ExternalHarnessPrompt {
         attachments: Vec::new(),
         participant_id: ParticipantId::new(),
         base: Some(base),
-        accepted: None,
+        receipt: None,
     }
 }
 
@@ -456,13 +508,13 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
                 attachments: Vec::new(),
                 participant_id: ParticipantId::new(),
                 base: None,
-                accepted: None,
+                receipt: None,
             })
             .await
             .unwrap();
         assert_eq!(prompts.recv().await.unwrap().text, "ordinary followup");
 
-        first.accepted.unwrap().send(()).await.unwrap();
+        finish_turn(first);
         wait_for_retry.recv().await.unwrap();
         ack_retry.assert();
         ack_retry.remove();
@@ -483,7 +535,7 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
         assert_eq!(second_records[0]["event_type"], "succeeded");
         assert_eq!(ack_batches.load(Ordering::SeqCst), 2);
 
-        second.accepted.unwrap().send(()).await.unwrap();
+        finish_turn(second);
         second_drained_rx.recv().await.unwrap();
         assert_eq!(ack_batches.load(Ordering::SeqCst), 3);
         listing.assert();
@@ -623,7 +675,7 @@ fn m1_fallback_uses_message_only_endpoints_when_session_lifecycle_disabled() {
                 .text
                 .starts_with("You have received new agent messages:\n[Agent messages]\n")
         );
-        prompt.accepted.unwrap().send(()).await.unwrap();
+        finish_turn(prompt);
         drained_rx.recv().await.unwrap();
         pending_inputs.assert();
         batch_ack.assert();

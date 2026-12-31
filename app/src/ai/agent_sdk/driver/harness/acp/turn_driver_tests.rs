@@ -653,7 +653,7 @@ impl Fixture {
                 attachments: Vec::new(),
                 participant_id: participant_id.clone(),
                 base: None,
-                accepted: None,
+                receipt: None,
             })
             .await
             .unwrap();
@@ -752,6 +752,7 @@ fn start(
         steer_settle_deadline: STEER_SETTLE_DEADLINE,
         timer_factory: Arc::new(|_| no_deadline()),
         steering_supported: false,
+        detached_turn_seen: false,
         steering: None,
         awaiting_steer: VecDeque::new(),
         late_steers: Mutex::new(FuturesUnordered::new()),
@@ -1850,7 +1851,7 @@ fn more_than_two_ready_batches_are_submitted_fifo_without_empty_prompts_or_dupli
                         attachments: Vec::new(),
                         participant_id: participant_id.clone(),
                         base: None,
-                        accepted: None,
+                        receipt: None,
                     },
                     None,
                 ));
@@ -2313,9 +2314,9 @@ fn turn_state_reports_idle_once_the_prompt_resolves() {
 }
 
 #[test]
-fn delivery_receipt_waits_for_a_successful_prompt_response() {
+fn a_silent_turn_is_receipted_by_its_successful_response() {
     let (driver, mut mapper, mut fixture) = start_default();
-    let (accepted, receipt) = async_channel::bounded(1);
+    let (sender, receipt) = async_channel::unbounded();
     let script = async {
         let first = fixture.agent.next_prompt().await;
         fixture.agent.respond(&first, "end_turn").await;
@@ -2327,7 +2328,7 @@ fn delivery_receipt_waits_for_a_successful_prompt_response() {
                 attachments: Vec::new(),
                 participant_id: ParticipantId::new(),
                 base: None,
-                accepted: Some(accepted),
+                receipt: Some(sender),
             })
             .await
             .unwrap();
@@ -2336,7 +2337,8 @@ fn delivery_receipt_waits_for_a_successful_prompt_response() {
         assert_eq!(receipt.try_recv(), Err(async_channel::TryRecvError::Empty));
 
         fixture.agent.respond(&prompt, "end_turn").await;
-        receipt.recv().await.unwrap();
+        assert_eq!(receipt.recv().await, Ok(PromptReceipt::Started));
+        assert_eq!(receipt.recv().await, Ok(PromptReceipt::Finished));
         fixture.host.wait_for_finished(2).await;
         fixture.unbind()
     };
@@ -2349,7 +2351,7 @@ fn follow_up_with_id(id: &str) -> ExternalHarnessPrompt {
         attachments: Vec::new(),
         participant_id: ParticipantId::new(),
         base: Some(BaseUserQuery::unattributed("test").with_followup_ids(vec![id.to_owned()])),
-        accepted: None,
+        receipt: None,
     }
 }
 
@@ -2426,9 +2428,118 @@ fn injected_steer_reports_its_follow_up_before_the_turn_finishes() {
 }
 
 #[test]
+fn progress_receipts_a_prompt_and_its_follow_ups_before_the_turn_finishes() {
+    let (mut driver, mut mapper, mut fixture) = start_default();
+    let (delivered, reported) = async_channel::unbounded();
+    driver.delivered_followups = Some(delivered);
+    let (sender, receipt) = async_channel::unbounded();
+    let script = async {
+        let first = fixture.agent.next_prompt().await;
+        fixture.agent.respond(&first, "end_turn").await;
+        fixture.host.wait_for_finished(1).await;
+
+        fixture
+            .follow_ups
+            .send(ExternalHarnessPrompt {
+                receipt: Some(sender),
+                ..follow_up_with_id("followup")
+            })
+            .await
+            .unwrap();
+        let prompt = fixture.agent.next_prompt().await;
+        fixture.agent.send_chunk("working").await;
+        assert_eq!(receipt.recv().await, Ok(PromptReceipt::Started));
+        assert_eq!(reported.recv().await.unwrap(), ["followup"]);
+        fixture.agent.send_chunk("still working").await;
+        fixture.agent.read_barrier().await;
+        assert_eq!(receipt.try_recv(), Err(async_channel::TryRecvError::Empty));
+
+        fixture.agent.respond(&prompt, "end_turn").await;
+        assert_eq!(receipt.recv().await, Ok(PromptReceipt::Finished));
+        fixture.host.wait_for_finished(2).await;
+        fixture.unbind()
+    };
+    block_on(join(script, driver.run(&mut mapper)));
+    assert!(reported.is_empty());
+}
+
+#[test]
+fn a_turn_that_fails_after_progress_is_started_but_not_finished() {
+    let (driver, mut mapper, mut fixture) = start_default();
+    let (sender, receipt) = async_channel::unbounded();
+    fixture
+        .follow_ups
+        .try_send(ExternalHarnessPrompt {
+            receipt: Some(sender),
+            ..follow_up_with_id("followup")
+        })
+        .unwrap();
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        fixture.agent.send_chunk("working").await;
+        assert_eq!(receipt.recv().await, Ok(PromptReceipt::Started));
+        fixture
+            .agent
+            .fail(&prompt, json!({ "code": -32603, "message": "boom" }))
+            .await;
+        assert_eq!(receipt.recv().await, Err(async_channel::RecvError));
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    block_on(join(script, driver.run(&mut mapper)));
+}
+
+#[test]
+fn updates_queued_before_a_prompt_is_sent_do_not_receipt_it() {
+    let (mut driver, mut mapper, mut fixture) = start_default();
+    let (delivered, reported) = async_channel::unbounded();
+    driver.delivered_followups = Some(delivered);
+    driver.initial_followup_ids = vec!["opening".to_owned()];
+    let script = async {
+        // Both reach the client before the driver runs, so the chunk is queued by the time the
+        // prompt goes out.
+        fixture.agent.send_chunk("left over").await;
+        fixture.agent.read_barrier().await;
+        fixture
+    };
+    let mut fixture = block_on(script);
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        fixture.agent.read_barrier().await;
+        assert!(reported.is_empty());
+        fixture.agent.send_chunk("reply").await;
+        assert_eq!(reported.recv().await.unwrap(), ["opening"]);
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    block_on(join(script, driver.run(&mut mapper)));
+}
+
+#[test]
+fn progress_does_not_receipt_a_prompt_once_the_agent_has_run_a_detached_turn() {
+    let (mut driver, mut mapper, mut fixture) = start_default();
+    let (delivered, reported) = async_channel::unbounded();
+    driver.delivered_followups = Some(delivered);
+    driver.initial_followup_ids = vec!["opening".to_owned()];
+    driver.detached_turn_seen = true;
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        fixture.agent.send_chunk("detached output").await;
+        fixture.agent.read_barrier().await;
+        assert!(reported.is_empty());
+        fixture.agent.respond(&prompt, "end_turn").await;
+        assert_eq!(reported.recv().await.unwrap(), ["opening"]);
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    block_on(join(script, driver.run(&mut mapper)));
+}
+
+#[test]
 fn rejected_prompt_releases_its_delivery_receipt_without_accepting() {
     let (driver, mut mapper, mut fixture) = start_default();
-    let (accepted, receipt) = async_channel::bounded(1);
+    let (sender, receipt) = async_channel::unbounded();
     fixture
         .follow_ups
         .try_send(ExternalHarnessPrompt {
@@ -2436,7 +2547,7 @@ fn rejected_prompt_releases_its_delivery_receipt_without_accepting() {
             attachments: Vec::new(),
             participant_id: ParticipantId::new(),
             base: None,
-            accepted: Some(accepted),
+            receipt: Some(sender),
         })
         .unwrap();
     let script = async {
@@ -2459,7 +2570,7 @@ fn rejected_prompt_releases_its_delivery_receipt_without_accepting() {
 #[test]
 fn injected_steer_accepts_delivery_before_the_running_turn_finishes() {
     let (driver, mut mapper, mut fixture) = start_steering();
-    let (accepted, receipt) = async_channel::bounded(1);
+    let (sender, receipt) = async_channel::unbounded();
     let script = async {
         let first = fixture.agent.next_prompt().await;
         fixture
@@ -2469,7 +2580,7 @@ fn injected_steer_accepts_delivery_before_the_running_turn_finishes() {
                 attachments: Vec::new(),
                 participant_id: ParticipantId::new(),
                 base: None,
-                accepted: Some(accepted),
+                receipt: Some(sender),
             })
             .await
             .unwrap();
@@ -2478,7 +2589,8 @@ fn injected_steer_accepts_delivery_before_the_running_turn_finishes() {
         assert_eq!(receipt.try_recv(), Err(async_channel::TryRecvError::Empty));
 
         fixture.agent.answer_steer(&steer, "injected").await;
-        receipt.recv().await.unwrap();
+        assert_eq!(receipt.recv().await, Ok(PromptReceipt::Started));
+        assert_eq!(receipt.recv().await, Ok(PromptReceipt::Finished));
         fixture.agent.respond(&first, "end_turn").await;
         fixture.host.wait_for_finished(1).await;
         fixture.unbind()
@@ -2555,7 +2667,7 @@ fn opening_batch_preserves_attachments_and_authorship_across_preparation() {
             }],
             participant_id: author_b,
             base: Some(base),
-            accepted: None,
+            receipt: None,
         })
         .unwrap();
     block_on(fixture.send_follow_up("C"));
@@ -3276,7 +3388,7 @@ fn follow_ups_a_prompt_could_not_carry_are_steered_into_its_turn() {
                 attachments: Vec::new(),
                 participant_id: ParticipantId::new(),
                 base: None,
-                accepted: None,
+                receipt: None,
             },
             None,
         ));

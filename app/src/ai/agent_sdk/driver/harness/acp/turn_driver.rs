@@ -54,8 +54,8 @@ use crate::ai::agent_sdk::setup_observability::{
 };
 use crate::ai::attachment_utils::DownloadedAttachment;
 use crate::ai::blocklist::{
-    ExternalHarnessCancel, ExternalHarnessPrompt, ExternalHarnessTurn, QueuedQueryId,
-    ResponseStreamId,
+    ExternalHarnessCancel, ExternalHarnessPrompt, ExternalHarnessTurn, PromptReceipt,
+    QueuedQueryId, ResponseStreamId,
 };
 
 /// Follow-up cancellation grace period, and the hard bound for an explicit interrupt.
@@ -372,16 +372,17 @@ impl CancelState {
     }
 }
 
-/// Who to tell once the agent accepts a prompt.
+/// Who to tell how a prompt's turn goes.
 #[derive(Default)]
 struct PromptReceipts {
-    accepted: Vec<async_channel::Sender<()>>,
+    senders: Vec<async_channel::Sender<PromptReceipt>>,
     followup_ids: Vec<String>,
+    started: bool,
 }
 
 impl PromptReceipts {
     fn add(&mut self, prompt: &ExternalHarnessPrompt) {
-        self.accepted.extend(prompt.accepted.clone());
+        self.senders.extend(prompt.receipt.clone());
         if let Some(base) = &prompt.base {
             self.followup_ids.extend_from_slice(base.followup_ids());
         }
@@ -478,7 +479,7 @@ pub(super) struct TurnDriver {
     pub prompt_text: String,
     /// Follow-ups whose text is part of `prompt_text`.
     pub initial_followup_ids: Vec<String>,
-    /// Takes the IDs of follow-ups the agent has accepted. `None` when the run has no task.
+    /// Takes the IDs of follow-ups the agent has started on. `None` when the run has no task.
     pub delivered_followups: Option<async_channel::Sender<Vec<String>>>,
     pub initial_inbox_ready: Option<async_channel::Receiver<()>>,
     pub skip_initial_prompt: bool,
@@ -498,6 +499,9 @@ pub(super) struct TurnDriver {
     /// Whether the agent accepts `_session/steering`, as it announced at `initialize`. Cleared
     /// if the agent then rejects the method.
     pub steering_supported: bool,
+    /// The agent has started a turn that no prompt owns. Its updates can trail into a later
+    /// prompt's turn, so from then on only a response shows that the agent has a prompt.
+    pub detached_turn_seen: bool,
     /// The follow-up whose `_session/steering` is outstanding.
     pub steering: Option<QueuedFollowUp>,
     /// Follow-ups to steer, in order, once the outstanding steer has been answered.
@@ -699,14 +703,24 @@ impl TurnDriver {
         Ok((content, receipts))
     }
 
-    fn report_accepted(&self, receipts: PromptReceipts) {
-        for receipt in receipts.accepted {
-            let _ = receipt.try_send(());
+    fn report_started(&self, receipts: &mut PromptReceipts) {
+        if std::mem::replace(&mut receipts.started, true) {
+            return;
+        }
+        for sender in &receipts.senders {
+            let _ = sender.try_send(PromptReceipt::Started);
         }
         if let Some(delivered) = &self.delivered_followups
             && !receipts.followup_ids.is_empty()
         {
-            let _ = delivered.try_send(receipts.followup_ids);
+            let _ = delivered.try_send(std::mem::take(&mut receipts.followup_ids));
+        }
+    }
+
+    fn report_finished(&self, mut receipts: PromptReceipts) {
+        self.report_started(&mut receipts);
+        for sender in receipts.senders {
+            let _ = sender.try_send(PromptReceipt::Finished);
         }
     }
 
@@ -862,6 +876,10 @@ impl TurnDriver {
         if let Some(usage) = &self.antigravity_usage {
             usage.lock().begin_turn();
         }
+        // Whatever is already queued predates this prompt, so it can't show the agent has it.
+        while let Ok(notification) = self.notifications.try_recv() {
+            self.handle_notification(mapper, notification).await?;
+        }
         self.host.on_prompt_submitted().await;
         // Flushing orders our cancel after the prompt, but ACP has no registration acknowledgement.
         let prompt_fut = connection
@@ -922,6 +940,9 @@ impl TurnDriver {
             match wake {
                 Wake::Notification(Ok(notification)) => {
                     made_progress = self.handle_notification(mapper, notification).await?;
+                    if made_progress && !self.detached_turn_seen {
+                        self.report_started(&mut receipts);
+                    }
                 }
                 // The agent closed its stdout; the pending prompt resolves with the error.
                 Wake::Notification(Err(_)) => {
@@ -930,7 +951,7 @@ impl TurnDriver {
                 }
                 Wake::Response((arrival, response)) => {
                     if response.is_ok() {
-                        self.report_accepted(std::mem::take(&mut receipts));
+                        self.report_finished(std::mem::take(&mut receipts));
                     }
                     while let Ok(notification) = self.notifications.try_recv() {
                         self.handle_notification(mapper, notification).await?;
@@ -1214,6 +1235,7 @@ impl TurnDriver {
                 SteerVerdict::Injected
             }
             SteeringOutcome::StartedNewTurn => {
+                self.detached_turn_seen = true;
                 log::warn!(
                     "ACP steer found no running turn and the agent started one of its own; \
                      stopping it so the prompt can be sent as a turn"
@@ -1246,7 +1268,7 @@ impl TurnDriver {
     ) -> Result<()> {
         let mut receipts = PromptReceipts::default();
         receipts.add(&steer.prompt);
-        self.report_accepted(receipts);
+        self.report_finished(receipts);
         if let Some(row) = steer.row {
             self.host.hide_queued_prompt(row).await;
         }
@@ -1319,7 +1341,12 @@ impl TurnDriver {
 
     /// A steer that outlived its turn was answered. Its prompt went out as a turn when the wait
     /// for this ran out, so the answer only tells whether the agent ended up with it twice.
-    fn note_late_steer(&self, result: Result<SteeringResponse>) {
+    fn note_late_steer(&mut self, result: Result<SteeringResponse>) {
+        if let Ok(response) = &result
+            && response.outcome == SteeringOutcome::StartedNewTurn
+        {
+            self.detached_turn_seen = true;
+        }
         match result {
             Ok(response) if response.outcome == SteeringOutcome::Injected => log::warn!(
                 "The ACP agent took a steer long after its turn ended; the prompt, already sent \
