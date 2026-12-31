@@ -38,8 +38,18 @@ pub(in crate::ai) struct ExternalHarnessPrompt {
     /// The `Request.Input.UserQuery` warp-server injected with the prompt, when it sent one.
     /// Its attribution is copied onto the user query echoed into the conversation.
     pub base: Option<BaseUserQuery>,
-    /// Signalled only after ACP accepts the prompt, not when the conversation queues it.
-    pub accepted: Option<async_channel::Sender<()>>,
+    /// Told how the agent's turn on this prompt goes, not when the conversation queues it.
+    pub receipt: Option<async_channel::Sender<PromptReceipt>>,
+}
+
+/// What became of a prompt sent to the harness, in the order reported. A sender dropped before
+/// [`Self::Finished`] means the prompt was never sent or its turn failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::ai) enum PromptReceipt {
+    /// The agent has the prompt.
+    Started,
+    /// The prompt's turn ended without an error, or a running turn took it as a steer.
+    Finished,
 }
 
 impl ExternalHarnessPrompt {
@@ -63,7 +73,7 @@ impl ExternalHarnessPrompt {
             attachments,
             participant_id,
             base: Some(base),
-            accepted: None,
+            receipt: None,
         }
     }
 }

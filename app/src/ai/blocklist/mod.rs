@@ -95,9 +95,9 @@ pub use context_model::{
 };
 pub use controller::BlocklistAIController;
 #[cfg_attr(target_family = "wasm", allow(unused_imports))]
-pub(in crate::ai) use controller::external_harness::ExternalHarnessPrompt;
-#[cfg_attr(target_family = "wasm", allow(unused_imports))]
 pub(crate) use controller::external_harness::{ExternalHarnessCancel, ExternalHarnessTurn};
+#[cfg_attr(target_family = "wasm", allow(unused_imports))]
+pub(in crate::ai) use controller::external_harness::{ExternalHarnessPrompt, PromptReceipt};
 pub use controller::input_context::{
     BLOCK_CONTEXT_ATTACHMENT_REGEX, DIFF_HUNK_ATTACHMENT_REGEX, DRIVE_OBJECT_ATTACHMENT_REGEX,
 };
