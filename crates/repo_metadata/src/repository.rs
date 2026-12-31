@@ -18,7 +18,7 @@ use warpui_core::{Entity, ModelContext, ModelHandle};
 #[cfg(feature = "local_fs")]
 use crate::watcher::DirectoryWatcher;
 use crate::watcher::TaskQueue;
-use crate::{RepoMetadataError, RepositoryUpdate};
+use crate::{RepoMetadataError, RepositoryUpdate, TargetFile};
 #[cfg(feature = "local_fs")]
 use crate::{
     entry::{matches_gitignores, should_ignore_git_path},
@@ -574,8 +574,40 @@ impl Entity for Repository {
     type Event = ();
 }
 
+#[derive(Default)]
+struct PendingUpdate {
+    update: RepositoryUpdate,
+    // Multiple destinations can refer to the same source within a debounce window.
+    // Count them so deleting a file never needs to scan all pending moves.
+    move_sources: HashMap<TargetFile, usize>,
+}
+
+fn forget_move_source(sources: &mut HashMap<TargetFile, usize>, from: &TargetFile) {
+    let count = sources.get_mut(from).expect("pending move has a source");
+    *count -= 1;
+    if *count == 0 {
+        sources.remove(from);
+    }
+}
+
 /// Coalescing merge for RepositoryUpdate with normalization rules.
-fn merge_repository_updates(acc: &mut RepositoryUpdate, incoming: &RepositoryUpdate) {
+fn merge_repository_updates(pending: &mut PendingUpdate, incoming: &RepositoryUpdate) {
+    let PendingUpdate {
+        update: acc,
+        move_sources,
+    } = pending;
+
+    // Size both maps for a fresh batch. Later moves can collapse chains or replace existing
+    // destinations, so reserving another full batch would overestimate the space needed.
+    if !incoming.moved.is_empty()
+        && acc.moved.is_empty()
+        && acc.added.is_empty()
+        && acc.modified.is_empty()
+    {
+        acc.moved.reserve(incoming.moved.len());
+        move_sources.reserve(incoming.moved.len());
+    }
+
     // 1) Moves first
     for (to, from) in &incoming.moved {
         if acc.added.remove(from) {
@@ -591,15 +623,21 @@ fn merge_repository_updates(acc: &mut RepositoryUpdate, incoming: &RepositoryUpd
         let original_from = if let Some(prev_from) = acc.moved.remove(from) {
             prev_from
         } else {
+            // A chain reuses its source count. Only a new move adds a source.
+            *move_sources.entry(from.clone()).or_default() += 1;
             from.clone()
         };
-        acc.moved.insert(to.clone(), original_from);
+        if let Some(replaced) = acc.moved.insert(to.clone(), original_from) {
+            forget_move_source(move_sources, &replaced);
+        }
     }
 
     // 2) Adds next
     for p in &incoming.added {
         acc.deleted.remove(p);
-        acc.moved.remove(p);
+        if let Some(from) = acc.moved.remove(p) {
+            forget_move_source(move_sources, &from);
+        }
         acc.modified.remove(p);
         acc.added.insert(p.clone());
     }
@@ -610,7 +648,9 @@ fn merge_repository_updates(acc: &mut RepositoryUpdate, incoming: &RepositoryUpd
             continue;
         }
         acc.deleted.remove(p);
-        acc.moved.remove(p);
+        if let Some(from) = acc.moved.remove(p) {
+            forget_move_source(move_sources, &from);
+        }
         acc.modified.insert(p.clone());
     }
 
@@ -625,12 +665,12 @@ fn merge_repository_updates(acc: &mut RepositoryUpdate, incoming: &RepositoryUpd
 
         // Removing a move target => delete original source instead
         if let Some(from) = acc.moved.remove(p) {
+            forget_move_source(move_sources, &from);
             acc.deleted.insert(from);
             continue;
         }
         // Deleting the source of a recorded move is redundant; move already implies source removal
-        let is_from_of_some_move = acc.moved.values().any(|f| f == p);
-        if is_from_of_some_move {
+        if move_sources.contains_key(p) {
             continue;
         }
         acc.deleted.insert(p.clone());
@@ -650,7 +690,7 @@ pub struct BufferingRepositorySubscriber<S> {
 
 #[derive(Default)]
 struct BufferState {
-    pending: RepositoryUpdate,
+    pending: PendingUpdate,
     /// Monotonic counter incremented for each incoming update; used to implement true debounce.
     version: u64,
     /// Whether the background flusher loop is currently running.
@@ -723,7 +763,7 @@ where
                             };
 
                             if let Some(merged) = maybe_merged {
-                                break (inner, merged);
+                                break (inner, merged.update);
                             }
                         }
                     },
