@@ -78,8 +78,6 @@ use super::{
     ToggleSettingActionPair, editor_text_colors, flags,
 };
 use crate::ai::AIRequestUsageModel;
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::aws_credentials::refresh_local_chain_aws_credentials;
 use crate::ai::blocklist::agent_view::agent_input_footer::editor::{
     AgentToolbarEditorMode, AgentToolbarInlineEditor,
 };
@@ -88,6 +86,8 @@ use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::geap_credentials::force_refresh_geap_credentials;
 use crate::ai::llms::{LLMPreferences, is_using_api_key_for_provider};
+#[cfg(not(target_family = "wasm"))]
+use crate::ai::local_aws_credentials::LocalAwsCredentialsRefresher;
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions, TextColors, TextOptions,
@@ -3001,8 +3001,8 @@ impl TypedActionView for WarpAgentPageView {
             }
             WarpAgentPageAction::RefreshAwsBedrockCredentials => {
                 #[cfg(not(target_family = "wasm"))]
-                ApiKeyManager::handle(ctx).update(ctx, |manager, ctx| {
-                    refresh_local_chain_aws_credentials(manager, ctx);
+                LocalAwsCredentialsRefresher::handle(ctx).update(ctx, |refresher, ctx| {
+                    refresher.refresh(ctx);
                 });
                 ctx.notify();
             }
