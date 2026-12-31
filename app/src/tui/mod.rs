@@ -28,6 +28,7 @@ use crate::TuiMountFn;
 use crate::ai::mcp::FileBasedMCPManager;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::auth::{self};
+use crate::settings::AISettings;
 use crate::tui_onboarding_markers::TuiOnboardingMarkers;
 
 /// Login state of the headless TUI, observed by the `warp_tui` root view to
@@ -351,6 +352,9 @@ fn tui_verification_url(verification_url: &str, user_code: &str) -> String {
 }
 
 fn activate_global_mcp_servers(ctx: &mut AppContext) {
+    if ctx.has_singleton_model::<AISettings>() && !AISettings::as_ref(ctx).is_mcp_enabled() {
+        return;
+    }
     FileBasedMCPManager::handle(ctx).update(ctx, |manager, ctx| {
         manager.activate_global_warp_servers(ctx);
     });
