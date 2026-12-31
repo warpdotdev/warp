@@ -978,7 +978,7 @@ fn split_run_options(
         {
             model_config.reasoning_level = gateway
                 .as_ref()
-                .filter(|gateway| matches!(gateway.protocol, GatewayProtocol::OpenAiResponses))
+                .filter(|gateway| !matches!(gateway.protocol, GatewayProtocol::OpenAiChatCompletions))
                 .and_then(|gateway| gateway.reasoning_effort.as_deref())
                 .map(str::trim)
                 .filter(|effort| !effort.is_empty())
