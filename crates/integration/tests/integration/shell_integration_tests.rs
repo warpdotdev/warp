@@ -89,6 +89,9 @@ integration_tests! {
     // Tests zsh-specific behavior with nounset option.
     test_zsh_bootstraps_with_nounset_option,
     test_zsh_cursor_mode_vi_bindings_do_not_corrupt_commands,
+    // Tests zsh-specific handling of conda's CONDA_CHANGEPS1 in each prompt mode.
+    test_zsh_honor_ps1_preserves_conda_changeps1,
+    test_zsh_warp_prompt_disables_conda_changeps1,
     // Tests PowerShell-specific behavior with PSReadLine's vi edit mode.
     test_pwsh_vi_edit_mode_does_not_corrupt_commands,
 
