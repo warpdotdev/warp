@@ -9,8 +9,8 @@ use warpui::presenter::ChildView;
 use warpui::{AppContext, SingletonEntity};
 
 use super::common::{
-    add_command_xray_overlay, add_input_suggestions_overlays, add_voltron_overlay,
-    add_workflow_info_overlay, should_show_terminal_input_message_bar,
+    add_command_xray_overlay, add_input_suggestions_overlays, add_terminal_vim_status,
+    add_voltron_overlay, add_workflow_info_overlay, should_show_terminal_input_message_bar,
     wrap_input_with_terminal_padding_and_focus_handler,
 };
 use super::{Input, InputAction, InputDropTargetData};
@@ -34,9 +34,11 @@ impl Input {
         // by reworking the positioning of the children to not depend on this.
         let mut stack = Stack::new().with_constrain_absolute_children();
 
-        let vim_state = self.editor.as_ref(app).vim_state(app);
-        let app_editor_settings = AppEditorSettings::as_ref(app);
-        let show_vim_status = vim_state.is_some() && *app_editor_settings.vim_status_bar.value();
+        let vim_status = self
+            .editor
+            .as_ref(app)
+            .vim_state(app)
+            .filter(|_| *AppEditorSettings::as_ref(app).vim_status_bar.value());
         let input_mode = *InputModeSettings::as_ref(app).input_mode.value();
 
         let mut column = Flex::column();
@@ -60,7 +62,7 @@ impl Input {
         let terminal_spacing = TerminalSettings::as_ref(app)
             .terminal_input_spacing(appearance.line_height_ratio(), app);
         column.add_child(
-            Container::new(self.render_input_box(show_vim_status, appearance, app))
+            Container::new(self.render_input_box(vim_status.is_some(), appearance, app))
                 .with_margin_top(
                     terminal_spacing.prompt_to_editor_padding
                         * spacing::UDI_PROMPT_BOTTOM_PADDING_FACTOR,
@@ -102,6 +104,10 @@ impl Input {
             column.finish(),
             false,
         ));
+
+        if let Some(vim_state) = &vim_status {
+            add_terminal_vim_status(self, &mut stack, vim_state, appearance);
+        }
 
         if let Some(selected_workflow_state) = self.workflows_state.selected_workflow_state.as_ref()
             && selected_workflow_state.should_show_more_info_view

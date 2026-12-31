@@ -8735,6 +8735,64 @@ fn test_classic_tab_completions_keep_menu_open_while_cycling() {
 }
 
 #[test]
+fn vim_status_with_warp_prompt() {
+    check_vim_status(false, true);
+}
+
+#[test]
+fn vim_status_with_shell_prompt() {
+    check_vim_status(true, true);
+}
+
+#[test]
+fn vim_status_with_universal_input() {
+    check_vim_status(false, false);
+}
+
+#[test]
+fn vim_status_with_classic_input() {
+    check_vim_status(true, false);
+}
+
+fn check_vim_status(honor_ps1: bool, agent_view: bool) {
+    App::test((), |mut app| async move {
+        let _agent_view = FeatureFlag::AgentView.override_enabled(agent_view);
+        initialize_app(&mut app);
+        enable_vim_mode(&mut app);
+        AppEditorSettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings.vim_status_bar.set_value(true, ctx).unwrap();
+        });
+        SessionSettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings.honor_ps1.set_value(honor_ps1, ctx).unwrap();
+        });
+        let terminal = add_window_with_bootstrapped_terminal(&mut app, None, None).await;
+        let input = terminal.read(&app, |view, ctx| {
+            assert_eq!(should_render_ps1_prompt(&view.model.lock(), ctx), honor_ps1);
+            view.input().clone()
+        });
+        let editor = input.read(&app, |input, _| input.editor().clone());
+        editor.update(&mut app, |editor, ctx| {
+            editor.vim_keystroke(&Keystroke::parse("escape").unwrap(), ctx);
+            editor.handle_action(&EditorAction::VimUserInsert(UserInput::new("2d")), ctx);
+        });
+
+        // A pending command appears only in the Vim status bar.
+        let pending_commands = |app: &App| {
+            input.read(app, |input, ctx| {
+                let text = input.render(ctx).debug_text_content().unwrap_or_default();
+                text.lines().filter(|line| *line == "2d").count()
+            })
+        };
+        assert_eq!(pending_commands(&app), 1);
+
+        AppEditorSettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings.vim_status_bar.set_value(false, ctx).unwrap();
+        });
+        assert_eq!(pending_commands(&app), 0);
+    });
+}
+
+#[test]
 fn test_vim_escape_with_history_menu() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);

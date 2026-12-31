@@ -93,6 +93,11 @@ impl Element for DropTarget {
         self.child.origin()
     }
 
+    #[cfg(any(test, feature = "test-util"))]
+    fn debug_text_content(&self) -> Option<String> {
+        self.child.debug_text_content()
+    }
+
     fn dispatch_event(
         &mut self,
         event: &DispatchedEvent,
