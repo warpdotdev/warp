@@ -38,7 +38,11 @@ impl CliTranscriptKind {
             Harness::Codex => Some(Self::Codex),
             Harness::Claude => Some(Self::Claude),
             Harness::Pi => Some(Self::Pi),
-            Harness::Gemini | Harness::Oz | Harness::OpenCode | Harness::Unknown => None,
+            Harness::Gemini
+            | Harness::Antigravity
+            | Harness::Oz
+            | Harness::OpenCode
+            | Harness::Unknown => None,
         }
     }
 

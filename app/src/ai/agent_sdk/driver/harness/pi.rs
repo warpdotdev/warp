@@ -15,7 +15,9 @@ use warp_managed_secrets::ManagedSecretValue;
 
 use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::json_utils::{read_json_file_or_default, write_json_file};
-use super::skill_dirs_publish::{HarnessSupportSkills, publish_skills_for_harness};
+use super::skill_dirs_publish::{
+    BundledHarnessSkillExclusions, HarnessSupportSkills, publish_skills_for_harness,
+};
 use super::{HarnessMcpSettings, JSONMCPServer, ResolvedMCPServers};
 
 /// Pinned to the version baked into the sidecar image so a Pi found on `PATH` resolves the
@@ -251,6 +253,7 @@ pub(super) fn publish_skills_for_pi(
     agent_dir: &Path,
     skill_dirs: &[PathBuf],
     has_deferred_repositories: bool,
+    bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
 ) -> Result<()> {
     let skill_root = agent_dir.join("skills");
     let published = publish_skills_for_harness(
@@ -259,7 +262,7 @@ pub(super) fn publish_skills_for_pi(
         warp_isolation_platform::detect().is_some(),
         skill_dirs,
         has_deferred_repositories,
-        HarnessSupportSkills::Bundled,
+        HarnessSupportSkills::Bundled(bundled_harness_skill_exclusions),
     )?;
     if !published.is_empty() {
         let published = published.len();
@@ -367,6 +370,15 @@ fn gateway_models(gateway: &ResolvedGateway, reasoning_level: Option<&str>) -> R
         GatewayProtocol::OpenAiChatCompletions => "openai-completions",
     };
     let mut model = json!({"id": gateway.model});
+    if let Some(config) = &gateway.model_configuration {
+        model["contextWindow"] = json!(config.context_window);
+        model["maxTokens"] = json!(config.max_output_tokens);
+        model["input"] = if config.vision {
+            json!(["text", "image"])
+        } else {
+            json!(["text"])
+        };
+    }
     if let Some(level) = reasoning_level.filter(|level| !level.is_empty()) {
         model["reasoning"] = json!(true);
         let effort = if level == "off" { "none" } else { level };

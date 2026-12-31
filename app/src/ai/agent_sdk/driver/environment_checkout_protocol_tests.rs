@@ -15,6 +15,39 @@ fn batch() -> serde_json::Value {
 }
 
 #[test]
+fn anonymous_public_requires_the_pinned_components_repository() {
+    let mut value = batch();
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let request = &mut value["repositories"][0];
+    request["source"]["repo"] = json!("factory-components");
+    request["head"] = json!({"type":"COMMIT_SHA", "value":sha});
+    request["expected_sha"] = json!(sha);
+    request["reuse_objects_from"] = json!(null);
+    request["anonymous_public"] = json!(true);
+    CheckoutBatch::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
+    for (pointer, invalid) in [
+        ("/source/code_forge", json!("GITLAB")),
+        ("/source/owner", json!("other")),
+        ("/source/repo", json!("other")),
+        ("/head", json!({"type": "BRANCH", "value": "main"})),
+        ("/expected_sha", json!(null)),
+        (
+            "/reuse_objects_from",
+            json!(std::env::current_dir().unwrap()),
+        ),
+    ] {
+        let mut changed = value.clone();
+        *changed["repositories"][0]
+            .pointer_mut(pointer)
+            .unwrap_or_else(|| panic!("{pointer}")) = invalid;
+        assert!(
+            CheckoutBatch::parse(&serde_json::to_vec(&changed).unwrap()).is_err(),
+            "{pointer}"
+        );
+    }
+}
+
+#[test]
 fn expected_sha_requires_a_valid_matching_pin() {
     let sha = "0123456789abcdef0123456789abcdef01234567";
     for (head, expected) in [

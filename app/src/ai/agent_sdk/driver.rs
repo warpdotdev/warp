@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
 use ai::llm_id::LLMId;
-use ai::skills::{ParsedSkill, WARP_SKILL_DIRS_ENV, parse_skills_dirs_env};
+use ai::skills::{ParsedSkill, ReferencedSkillSource, WARP_SKILL_DIRS_ENV, parse_skills_dirs_env};
 use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::{Context as _, anyhow};
 use chrono::{DateTime, Utc};
@@ -34,7 +34,6 @@ use warp_core::{safe_debug, safe_error, safe_info, safe_warn, send_telemetry_fro
 use warp_errors::{ErrorExt, ReportErrorLogMode, register_error, report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
-use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::credentials::Credentials;
@@ -145,7 +144,7 @@ pub(crate) mod terminal;
 mod termination;
 
 use environment::PrepareEnvironmentError;
-use git_credentials::ManagedStoreOwner;
+use git_credentials::{ManagedStoreOwner, RunGitHubCredentialMode};
 pub(crate) use mcp_startup::MCP_SERVER_STARTUP_TIMEOUT;
 use preview_retention::PreviewRetention;
 pub(crate) use snapshot::upload_snapshot_for_handoff;
@@ -174,10 +173,7 @@ where
     F: Future<Output = Result<T, AgentDriverError>>,
     M: Future<Output = ()>,
 {
-    let mode = foreground
-        .spawn(|me, _| me.github_credential_mode)
-        .await
-        .unwrap_or(GitHubCredentialMode::RestrictedInstallation);
+    let mode = foreground.spawn(|me, _| me.github_credential_mode).await?;
     let git_refresh = async move {
         match git_task_id {
             Some(task_id) => {
@@ -625,6 +621,10 @@ fn setup_failure_status_update(error: &AgentDriverError) -> TaskStatusUpdate {
         | AgentDriverError::AssignmentCommandFailed {
             command, output, ..
         } => error_classification::setup_command_status_update(error, command, output.as_deref()),
+        AgentDriverError::SetupCommandExitedShell { command, output }
+        | AgentDriverError::AssignmentCommandExitedShell { command, output } => {
+            error_classification::shell_exited_status_update(error, command, output.as_deref())
+        }
         _ => TaskStatusUpdate::with_error_code(
             error.to_string(),
             PlatformErrorCode::EnvironmentSetupFailed,
@@ -777,7 +777,8 @@ pub struct AgentDriverOptions {
     /// Execution identity supplied by the cloud launch.
     pub execution_id: Option<String>,
     pub use_factory_repositories: bool,
-    pub github_credential_mode: GitHubCredentialMode,
+    pub(crate) bundled_harness_skill_exclusions: harness::BundledHarnessSkillExclusions,
+    pub github_credential_mode: RunGitHubCredentialMode,
     pub(crate) credential_store_owner: Option<ManagedStoreOwner>,
     /// Server-provided experiments for this run.
     pub experimental: Option<serde_json::Map<String, serde_json::Value>>,
@@ -850,7 +851,8 @@ struct RunConfiguration {
     task_id: Option<AmbientAgentTaskId>,
     execution_id: Option<String>,
     use_factory_repositories: bool,
-    github_credential_mode: GitHubCredentialMode,
+    bundled_harness_skill_exclusions: harness::BundledHarnessSkillExclusions,
+    github_credential_mode: RunGitHubCredentialMode,
     credential_store_owner: Option<ManagedStoreOwner>,
     experimental: Option<serde_json::Map<String, serde_json::Value>>,
     parent_run_id: Option<String>,
@@ -894,6 +896,7 @@ fn split_run_options(
         task_id,
         execution_id,
         use_factory_repositories,
+        bundled_harness_skill_exclusions,
         github_credential_mode,
         credential_store_owner,
         experimental,
@@ -903,7 +906,7 @@ fn split_run_options(
         idle_on_fail,
         resume,
         cloud_providers,
-        workspace,
+        mut workspace,
         computer_use_config,
         selected_harness,
         harness_transport,
@@ -975,7 +978,9 @@ fn split_run_options(
         {
             model_config.reasoning_level = gateway
                 .as_ref()
-                .filter(|gateway| matches!(gateway.protocol, GatewayProtocol::OpenAiResponses))
+                .filter(|gateway| {
+                    !matches!(gateway.protocol, GatewayProtocol::OpenAiChatCompletions)
+                })
                 .and_then(|gateway| gateway.reasoning_effort.as_deref())
                 .map(str::trim)
                 .filter(|effort| !effort.is_empty())
@@ -1011,19 +1016,38 @@ fn split_run_options(
     }
     let credential_store_owner = credential_store_owner
         .or_else(|| task_id.map(|id| ManagedStoreOwner::Task(id.to_string())));
-    if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+    if github_credential_mode.is_restricted() {
         let owner = credential_store_owner
             .as_ref()
             .ok_or(AgentDriverError::InvalidRuntimeState)?;
         git_credentials::validate_restricted_child_environment(&env_vars)
             .map_err(AgentDriverError::ConfigBuildFailed)?;
         env_vars.extend(
-            git_credentials::restricted_child_environment(owner)
-                .map_err(AgentDriverError::ConfigBuildFailed)?,
+            git_credentials::restricted_child_environment(
+                owner,
+                github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost,
+            )
+            .map_err(AgentDriverError::ConfigBuildFailed)?,
         );
     }
-    if github_credential_mode == GitHubCredentialMode::Legacy {
+    if github_credential_mode == RunGitHubCredentialMode::Legacy {
         env_vars.insert("WARP_GITHUB_CREDENTIAL_MODE".into(), "legacy".into());
+    }
+    if github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost {
+        if let Some(policy) = workspace.preparation_policy.as_mut() {
+            policy
+                .bind_deferred_git_identities()
+                .map_err(AgentDriverError::ConfigBuildFailed)?;
+        } else {
+            // Task-only runs do not resolve their workspace until after credential bootstrap.
+            git_credentials::restricted::require_checkout_hosts(
+                credential_store_owner
+                    .as_ref()
+                    .ok_or(AgentDriverError::InvalidRuntimeState)?,
+                workspace.checkout_repositories(),
+            )
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
+        }
     }
     let preparation_file = environment_preparation::launch_environment(
         workspace.preparation_policy.as_ref(),
@@ -1084,6 +1108,7 @@ fn split_run_options(
             task_id,
             execution_id,
             use_factory_repositories,
+            bundled_harness_skill_exclusions,
             github_credential_mode,
             credential_store_owner,
             experimental,
@@ -1110,7 +1135,8 @@ fn split_run_options(
             checkpoint_interval: checkpoint_interval
                 .unwrap_or(checkpoint_coordinator::DEFAULT_CHECKPOINT_INTERVAL),
             skip_initial_turn,
-            strict_mcp_startup,
+            strict_mcp_startup: strict_mcp_startup
+                || github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost,
             mcp_startup_timeout: mcp_startup_timeout.unwrap_or(MCP_SERVER_STARTUP_TIMEOUT),
             harness_transport_fallback,
         },
@@ -1170,7 +1196,7 @@ pub struct AgentDriver {
     execution_id: Option<String>,
     preview_proxy: Option<preview_proxy::Manager>,
     use_factory_repositories: bool,
-    github_credential_mode: GitHubCredentialMode,
+    github_credential_mode: RunGitHubCredentialMode,
     credential_store_owner: Option<ManagedStoreOwner>,
     #[allow(
         dead_code,
@@ -1216,8 +1242,10 @@ pub struct AgentDriver {
     /// Whether a skill name in an earlier `skill_dirs` entry hides the same name in later ones.
     /// Set once skill references add generated folders, which rely on folder order.
     skill_dirs_first_name_wins: bool,
+    referenced_skill_sources: HashMap<PathBuf, ReferencedSkillSource>,
     hooks: hooks::RunHooks,
     factory_repository_contract: bool,
+    bundled_harness_skill_exclusions: harness::BundledHarnessSkillExclusions,
     computer_use_configured: bool,
 
     // End-of-run snapshot upload controls.
@@ -1435,9 +1463,16 @@ pub enum AgentDriverError {
     #[error("Assignment commands failed: {message}")]
     AssignmentCommandTimedOut { message: String },
     #[error(
-        "The shell exited during assignment command `{command}`, so the run could not continue."
+        "The shell exited during assignment command `{command}`, so the run could not continue. \
+         Commands that run `exit` or fail under `set -e` terminate the persistent setup shell; \
+         run fallible steps in a subshell or check why the command exited. Check your assignment \
+         commands.{}",
+        environment::setup_command_output_suffix(.output.as_deref())
     )]
-    AssignmentCommandExitedShell { command: String },
+    AssignmentCommandExitedShell {
+        command: String,
+        output: Option<String>,
+    },
     #[error("Cloud provider setup failed")]
     CloudProviderSetupFailed(#[from] cloud_provider::CloudProviderSetupError),
     #[error("Could not resolve working directory {}", path.display())]
@@ -1458,9 +1493,15 @@ pub enum AgentDriverError {
     /// most recently submitted) when the shell died.
     #[error(
         "The shell exited during setup command `{command}`, so the run could not continue. \
-         Check the setup commands for this environment."
+         Commands that run `exit` or fail under `set -e` terminate the persistent setup shell; \
+         run fallible steps in a subshell or check why the command exited. Check the setup \
+         commands for this environment.{}",
+        environment::setup_command_output_suffix(.output.as_deref())
     )]
-    SetupCommandExitedShell { command: String },
+    SetupCommandExitedShell {
+        command: String,
+        output: Option<String>,
+    },
     #[error("Failed to refresh team metadata")]
     TeamMetadataRefreshFailed(#[source] anyhow::Error),
     #[error("{0}")]
@@ -1639,8 +1680,8 @@ impl From<PrepareEnvironmentError> for AgentDriverError {
             PrepareEnvironmentError::AssignmentCommandTimedOut { .. } => {
                 AgentDriverError::AssignmentCommandTimedOut { message }
             }
-            PrepareEnvironmentError::AssignmentCommandExitedShell { command } => {
-                AgentDriverError::AssignmentCommandExitedShell { command }
+            PrepareEnvironmentError::AssignmentCommandExitedShell { command, output } => {
+                AgentDriverError::AssignmentCommandExitedShell { command, output }
             }
             _ => AgentDriverError::EnvironmentSetupFailed(message),
         }
@@ -1790,7 +1831,7 @@ impl AgentDriver {
             execution_id: None,
             preview_proxy: None,
             use_factory_repositories: false,
-            github_credential_mode: GitHubCredentialMode::Legacy,
+            github_credential_mode: RunGitHubCredentialMode::Legacy,
             credential_store_owner: None,
             experimental: None,
             team_scope: None,
@@ -1809,8 +1850,10 @@ impl AgentDriver {
             skill_reference_dirs: Vec::new(),
             imported_skill_references: Vec::new(),
             skill_dirs_first_name_wins: false,
+            referenced_skill_sources: HashMap::new(),
             hooks: hooks::RunHooks::default(),
             factory_repository_contract: false,
+            bundled_harness_skill_exclusions: harness::BundledHarnessSkillExclusions::default(),
             computer_use_configured: false,
             snapshot_disabled: false,
             snapshot_upload_timeout: snapshot::DEFAULT_SNAPSHOT_UPLOAD_TIMEOUT,
@@ -1848,6 +1891,7 @@ impl AgentDriver {
             task_id,
             execution_id,
             use_factory_repositories,
+            bundled_harness_skill_exclusions,
             github_credential_mode,
             credential_store_owner,
             experimental,
@@ -1906,6 +1950,7 @@ impl AgentDriver {
         self.github_credential_mode = github_credential_mode;
         self.credential_store_owner = credential_store_owner;
         self.factory_repository_contract = use_factory_repositories;
+        self.bundled_harness_skill_exclusions = bundled_harness_skill_exclusions;
         self.experimental = experimental;
         self.parent_run_id = parent_run_id;
         self.idle_on_complete = idle_on_complete;
@@ -1929,6 +1974,7 @@ impl AgentDriver {
         self.skill_reference_dirs = skill_reference_dirs;
         self.imported_skill_references = imported_skill_references;
         self.skill_dirs_first_name_wins = false;
+        self.referenced_skill_sources.clear();
         self.hooks = hooks;
         self.third_party_harness_model_config = third_party_harness_model_config;
         self.team_scope = team_scope;
@@ -2927,7 +2973,7 @@ impl AgentDriver {
             ) = foreground
                 .spawn(|me, ctx| {
                     let task_id = if FeatureFlag::GitCredentialRefresh.is_enabled()
-                        || me.github_credential_mode == GitHubCredentialMode::RestrictedInstallation
+                        || me.github_credential_mode.is_restricted()
                     {
                         me.task_id.map(|id| id.to_string())
                     } else {
@@ -3545,10 +3591,7 @@ impl AgentDriver {
         let (exit_tx, exit_rx) = oneshot::channel();
         let harness_exit = foreground
             .spawn(move |me, ctx| {
-                me.set_harness_commit_attribution(
-                    me.github_credential_mode == GitHubCredentialMode::RestrictedInstallation,
-                    ctx,
-                );
+                me.set_harness_commit_attribution(me.github_credential_mode.is_restricted(), ctx);
                 me.idle_timeout_sender(exit_tx, ctx)
             })
             .await?;
@@ -3778,6 +3821,7 @@ impl AgentDriver {
             terminal_driver,
             skill_dirs,
             factory_repository_contract,
+            bundled_harness_skill_exclusions,
         ) = foreground
             .spawn(|me, ctx| {
                 if me.harness.is_some() {
@@ -3796,6 +3840,7 @@ impl AgentDriver {
                     me.terminal_driver.clone(),
                     me.skill_dirs.clone(),
                     me.factory_repository_contract,
+                    me.bundled_harness_skill_exclusions,
                 ))
             })
             .await
@@ -3923,6 +3968,7 @@ impl AgentDriver {
                 &resolved_env_vars,
                 &skill_dirs,
                 factory_repository_contract,
+                bundled_harness_skill_exclusions,
                 &secrets_for_harness,
                 &resolved_mcp_servers,
                 third_party_harness_model_config.as_ref(),
@@ -3942,13 +3988,15 @@ impl AgentDriver {
     }
 
     fn set_harness_commit_attribution(&self, enabled: bool, ctx: &mut ModelContext<Self>) {
-        let controller = self
+        let Some(controller) = self
             .terminal_driver
             .as_ref(ctx)
             .terminal_view()
-            .as_ref(ctx)
-            .ai_controller()
-            .clone();
+            .try_as_ref(ctx)
+            .map(|terminal| terminal.ai_controller().clone())
+        else {
+            return;
+        };
         controller.update(ctx, |controller, _| {
             controller.set_harness_commit_attribution(enabled);
         });
@@ -5793,6 +5841,7 @@ fn typed_secret_entries(secret: &ManagedSecretValue) -> Vec<(&'static str, &str)
         } => match provider_id.as_str() {
             "anthropic" => vec![("ANTHROPIC_API_KEY", api_key.as_str())],
             "openai" => vec![("OPENAI_API_KEY", api_key.as_str())],
+            "google" => vec![("GEMINI_API_KEY", api_key.as_str())],
             // Pi reads every other provider's key from its auth.json.
             _ => vec![],
         },

@@ -29,6 +29,7 @@ use futures::{FutureExt, StreamExt, future, pin_mut, select, select_biased};
 use parking_lot::Mutex;
 use session_sharing_protocol::common::ParticipantId;
 use warp_cli::agent::Harness;
+use warp_harness_usage::AntigravityUsageAccumulator;
 use warp_multi_agent_api::ClientAction;
 use warp_multi_agent_api::response_event::{StreamFinished, stream_finished};
 use warpui::r#async::Timer;
@@ -37,12 +38,16 @@ use super::super::{SavePoint, pi};
 use super::attachments::AttachmentResolver;
 use super::connection::{AcpConnection, Arrival, InboundNotification, Notifications, RpcError};
 use super::mapping::{AcpTurnMapper, TurnEvent};
+use super::model_config::active_model;
 use super::protocol::{
     self, CancelParams, ContentBlock, PromptParams, PromptResponse, SessionUpdate,
     SessionUpdateParams, SteeringIdleBehavior, SteeringMeta, SteeringOptions, SteeringOutcome,
     SteeringParams, SteeringResponse, StopReason,
 };
-use super::turn_failure::{PromptErrorReading, classify_turn_failure, read_prompt_error};
+use super::turn_failure::{
+    PromptErrorReading, classify_turn_failure, classify_user_facing_turn_error, read_prompt_error,
+};
+use crate::ai::agent::RenderableAIError;
 use crate::ai::agent_sdk::driver::AgentDriverError;
 use crate::ai::agent_sdk::setup_observability::{
     AcpActionEvent, SetupClientEventReporter, SetupTimestamp,
@@ -103,6 +108,8 @@ pub(super) trait TurnHost: Send + Sync {
         stream_id: ResponseStreamId,
         finished: StreamFinished,
     ) -> Result<()>;
+    /// Ends the stream of a turn that failed with a recognized user-facing error.
+    async fn fail_turn(&self, stream_id: ResponseStreamId, error: RenderableAIError);
     /// Ends the stream of a turn the agent cancelled; `by` decides what the conversation's
     /// status becomes.
     async fn cancel_turn(&self, stream_id: ResponseStreamId, by: TurnCancellation);
@@ -479,6 +486,7 @@ pub(super) struct TurnDriver {
     /// once [`Self::steer_settle_deadline`] passed; the answers are read only so a late
     /// `injected` is recognised, and never echoed or sent again.
     pub late_steers: Mutex<FuturesUnordered<SteerFuture>>,
+    pub antigravity_usage: Option<Arc<Mutex<AntigravityUsageAccumulator>>>,
 }
 
 impl TurnDriver {
@@ -745,16 +753,22 @@ impl TurnDriver {
                     .await;
             }
             Err(error) => {
-                log::error!("ACP turn failed: {error:#}");
-                let finished = StreamFinished {
-                    reason: Some(stream_finished::Reason::InternalError(
-                        stream_finished::InternalError {
-                            message: format!("{error:#}"),
-                        },
-                    )),
-                    ..Default::default()
-                };
-                self.finish_turn(stream_id, finished).await;
+                if let Some(renderable_error) = classify_user_facing_turn_error(self.harness, error)
+                {
+                    log::warn!("ACP turn failed with user-facing error: {error:#}");
+                    self.host.fail_turn(stream_id, renderable_error).await;
+                } else {
+                    log::error!("ACP turn failed: {error:#}");
+                    let finished = StreamFinished {
+                        reason: Some(stream_finished::Reason::InternalError(
+                            stream_finished::InternalError {
+                                message: format!("{error:#}"),
+                            },
+                        )),
+                        ..Default::default()
+                    };
+                    self.finish_turn(stream_id, finished).await;
+                }
             }
         }
         self.request_save().await;
@@ -813,6 +827,9 @@ impl TurnDriver {
         initial: bool,
     ) -> Result<TurnOutcome> {
         let connection = self.connection.clone();
+        if let Some(usage) = &self.antigravity_usage {
+            usage.lock().begin_turn();
+        }
         self.host.on_prompt_submitted().await;
         // Flushing orders our cancel after the prompt, but ACP has no registration acknowledgement.
         let prompt_fut = connection
@@ -1418,15 +1435,45 @@ impl TurnDriver {
                 return Ok(false);
             }
         };
-        if let SessionUpdate::AgentMessageChunk { content, meta, .. } = &params.update {
-            if self.suppressed_startup_message.as_deref() == Some(content.as_text().trim()) {
-                self.suppressed_startup_message = None;
-                return Ok(false);
+        match &params.update {
+            SessionUpdate::AgentMessageChunk { content, meta, .. } => {
+                if self.suppressed_startup_message.as_deref() == Some(content.as_text().trim()) {
+                    self.suppressed_startup_message = None;
+                    return Ok(false);
+                }
+                if self.harness == Harness::Pi && pi::is_notification(meta) {
+                    log::debug!("Dropping a Pi extension notification streamed as agent output");
+                    return Ok(false);
+                }
             }
-            if self.harness == Harness::Pi && pi::is_notification(meta) {
-                log::debug!("Dropping a Pi extension notification streamed as agent output");
-                return Ok(false);
+            SessionUpdate::ConfigOptionUpdate { config_options } => {
+                if let Some(usage) = &self.antigravity_usage
+                    && let Some(model) = active_model(config_options)
+                {
+                    usage.lock().set_active_model(Some(model));
+                }
             }
+            SessionUpdate::UsageUpdate { used, size, meta } => {
+                log::trace!("ACP usage_update: used={used:?} size={size:?}");
+                if self.harness == Harness::Antigravity
+                    && let Some(usage) = &self.antigravity_usage
+                {
+                    match protocol::antigravity_turn_usage(meta) {
+                        Ok(Some(turn_usage)) => usage.lock().observe_update(turn_usage.into()),
+                        Ok(None) => {}
+                        Err(error) => {
+                            log::warn!("Ignoring malformed Antigravity turnUsage: {error}");
+                            usage.lock().record_invalid_update();
+                        }
+                    }
+                }
+            }
+            SessionUpdate::UserMessageChunk {}
+            | SessionUpdate::AgentThoughtChunk { .. }
+            | SessionUpdate::ToolCall { .. }
+            | SessionUpdate::ToolCallUpdate { .. }
+            | SessionUpdate::Plan { .. }
+            | SessionUpdate::Unsupported => {}
         }
         let events = mapper.map_update(params.update);
         let made_progress = !events.is_empty();

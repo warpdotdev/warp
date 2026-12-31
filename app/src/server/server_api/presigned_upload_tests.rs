@@ -328,6 +328,49 @@ fn upload_to_target_builds_multipart_post_with_static_crc_and_data_fields() {
 }
 
 #[test]
+fn multipart_post_sends_only_the_multipart_content_type_header() {
+    block_on(async {
+        let mut server = Server::new();
+        // mockito requires every value of a repeated header to match, so a replayed
+        // `Content-Type: image/png` next to the multipart one fails the match.
+        let mock = server
+            .mock("POST", "/upload")
+            .match_header(
+                "content-type",
+                Matcher::Regex("^multipart/form-data; boundary=.+".to_string()),
+            )
+            .match_body(matches_multipart_field("Content-Type", "image/png"))
+            .with_status(204)
+            .create();
+
+        let client = http_client::Client::new_for_test();
+        let target = UploadTarget {
+            url: format!("{}/upload", server.url()),
+            method: "POST".to_string(),
+            headers: HashMap::from([("Content-Type".to_string(), "image/png".to_string())]),
+            fields: vec![
+                UploadField {
+                    name: "Content-Type".to_string(),
+                    value: UploadFieldValue::Static {
+                        value: "image/png".to_string(),
+                    },
+                },
+                UploadField {
+                    name: "file".to_string(),
+                    value: UploadFieldValue::ContentData,
+                },
+            ],
+        };
+
+        upload_to_target(&client, &target, b"png bytes".to_vec())
+            .await
+            .unwrap();
+
+        mock.assert();
+    });
+}
+
+#[test]
 fn multipart_post_requires_content_data_field() {
     block_on(async {
         let target = UploadTarget {

@@ -16,10 +16,10 @@ use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
 use warp_graphql::ai::AgentHarness;
 use warp_graphql::queries::execution_config::{
     AgentHookFormat, AgentHookLevel, AgentHookOnAsk, AgentHookSource, CloudProviderClientConfigs,
-    CodeForge, ExecutionRepository, ExecutionRepositoryRefType, FactoryBranchExecutionConfig,
-    FactoryImportedSkillReference, FactorySkillSelector, FactorySkillSelectorKind,
-    SessionSharingAccessLevel, SessionSharingAclSpec, SessionSharingSubjectType,
-    SourceRepo as ConfigSourceRepo,
+    CodeForge, ExecutionConfiguration, ExecutionRepository, ExecutionRepositoryRefType,
+    FactoryBranchExecutionConfig, FactoryImportedSkillReference, FactorySkillSelector,
+    FactorySkillSelectorKind, SessionSharingAccessLevel, SessionSharingAclSpec,
+    SessionSharingSubjectType, SourceRepo as ConfigSourceRepo,
 };
 
 use super::driver::ImportedSkillReference;
@@ -43,6 +43,7 @@ pub(super) fn harness(value: &AgentHarness) -> anyhow::Result<Harness> {
         AgentHarness::ClaudeCode => Ok(Harness::Claude),
         AgentHarness::Gemini => Ok(Harness::Gemini),
         AgentHarness::Pi => Ok(Harness::Pi),
+        AgentHarness::Antigravity => Ok(Harness::Antigravity),
         AgentHarness::Codex => Ok(Harness::Codex),
         AgentHarness::Other(name) => bail!("Unsupported execution harness {name}"),
     }
@@ -65,11 +66,11 @@ fn forge(forge: CodeForge) -> anyhow::Result<RuntimeForge> {
 }
 
 fn source_repo(source: ConfigSourceRepo) -> anyhow::Result<SourceRepo> {
-    Ok(SourceRepo::new(
-        forge(source.code_forge)?,
-        source.owner,
-        source.repo,
-    ))
+    let mut repo = SourceRepo::new(forge(source.code_forge)?, source.owner, source.repo);
+    repo.git_host = source.git_host;
+    repo.code_forge_instance_uid = source.code_forge_instance_uid.map(cynic::Id::into_inner);
+    repo.validate_host().map_err(anyhow::Error::msg)?;
+    Ok(repo)
 }
 
 pub(super) fn repositories(
@@ -78,7 +79,11 @@ pub(super) fn repositories(
     repositories
         .into_iter()
         .map(|repo| {
-            let source = SourceRepo::new(forge(repo.forge)?, repo.owner, repo.name);
+            let mut source = SourceRepo::new(forge(repo.forge)?, repo.owner, repo.name);
+            source.git_host = repo.git_host;
+            source.code_forge_instance_uid =
+                repo.code_forge_instance_uid.map(cynic::Id::into_inner);
+            source.validate_host().map_err(anyhow::Error::msg)?;
             let checkout = repo
                 .ref_
                 .map(|reference| match reference.type_ {
@@ -103,6 +108,21 @@ pub(super) fn repositories(
             })
         })
         .collect()
+}
+
+pub(super) fn credential_repositories(
+    config: &ExecutionConfiguration,
+) -> anyhow::Result<Vec<SourceRepo>> {
+    let checkouts = config
+        .repositories
+        .iter()
+        .chain(config.deferred_repositories.iter().flatten())
+        .cloned()
+        .collect();
+    Ok(repositories(checkouts)?
+        .into_iter()
+        .flat_map(|repo| std::iter::once(repo.source).chain(repo.clone_from))
+        .collect())
 }
 
 pub(super) fn deferred_repositories(
@@ -209,6 +229,7 @@ pub(super) fn imported_skill_references(
             let requested_ref = reference.requested_ref.clone();
             ImportedSkillReference {
                 import_file,
+                anonymous_public: reference.anonymous_public.unwrap_or_default(),
                 reference: imported_skill_reference_file(reference, &mut labels),
                 requested_ref,
                 labels,
@@ -229,6 +250,27 @@ fn imported_skill_reference_file(
     };
     let commit =
         SkillSourceRef::sha(&reference.commit_sha).ok_or(SkillReferenceParseError::MalformedRef)?;
+    if reference.anonymous_public == Some(true) {
+        let [selector] = reference.include.as_slice() else {
+            return Err(SkillReferenceParseError::MalformedSource);
+        };
+        if !reference.exclude.is_empty()
+            || selector.kind != FactorySkillSelectorKind::Path
+            || !selector
+                .value
+                .strip_prefix("skills/")
+                .is_some_and(|folder| {
+                    !folder.is_empty()
+                        && !folder.starts_with('.')
+                        && !folder.ends_with('.')
+                        && folder
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(&b))
+                })
+        {
+            return Err(SkillReferenceParseError::MalformedSource);
+        }
+    }
     let mut include = Vec::with_capacity(reference.include.len());
     for selector in reference.include {
         let entry = skill_selector_entry(&selector)?;

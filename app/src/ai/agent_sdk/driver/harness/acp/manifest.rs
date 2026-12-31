@@ -258,6 +258,14 @@ fn default_adapter(
             },
             None,
         ),
+        Harness::Antigravity => (
+            DefaultAdapter {
+                preferred: "antigravity",
+                args: &["acp"],
+                ..NONE
+            },
+            None,
+        ),
         Harness::Oz | Harness::OpenCode | Harness::Unknown => return None,
     })
 }

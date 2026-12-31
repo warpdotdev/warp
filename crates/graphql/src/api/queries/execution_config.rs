@@ -13,6 +13,9 @@ pub struct ExecutionBootstrapVariables {
     pub supports_deferred_repositories: bool,
     pub supports_session_agent_messages: bool,
     pub supports_session_lifecycle_events: bool,
+    pub supports_code_forge_instances: bool,
+    pub supports_execution_features: bool,
+    pub capabilities: Option<Vec<String>>,
     pub secrets_input: TaskSecretsInput,
     pub task_input: TaskInput,
     pub request_context: RequestContext,
@@ -27,19 +30,36 @@ pub struct ExecutionBootstrap {
     pub task: BootstrapTaskResult,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkillReferenceSupport {
+    None,
+    Imports,
+    AnonymousPublic,
+}
+
 impl ExecutionBootstrap {
-    /// Builds the query. `supports_factory_skill_references` selects a field that servers released
-    /// before it reject.
     pub fn build_with_capabilities(
         variables: ExecutionBootstrapVariables,
-        supports_factory_skill_references: bool,
+        skill_references: SkillReferenceSupport,
     ) -> Result<cynic::Operation<Self, ExecutionBootstrapVariables>, cynic::OperationBuildError>
     {
         let supports_assignment_commands = variables.supports_assignment_commands;
         let supports_deferred_repositories = variables.supports_deferred_repositories;
         let supports_session_agent_messages = variables.supports_session_agent_messages;
         let supports_session_lifecycle_events = variables.supports_session_lifecycle_events;
+        let supports_code_forge_instances = variables.supports_code_forge_instances;
+        let supports_execution_features = variables.supports_execution_features;
         let mut builder = cynic::OperationBuilder::query().with_variables(variables);
+        builder = if supports_code_forge_instances {
+            let builder = builder.with_feature_enabled("code_forge_instances");
+            if supports_execution_features {
+                builder.with_feature_enabled("execution_features")
+            } else {
+                builder.with_feature_enabled("code_forge_instances_without_features")
+            }
+        } else {
+            builder.with_feature_enabled("legacy_forge_instances")
+        };
         if supports_assignment_commands {
             builder = builder.with_feature_enabled("assignment_commands");
         }
@@ -52,8 +72,11 @@ impl ExecutionBootstrap {
         if supports_session_lifecycle_events {
             builder = builder.with_feature_enabled("session_lifecycle_events");
         }
-        if supports_factory_skill_references {
+        if skill_references != SkillReferenceSupport::None {
             builder = builder.with_feature_enabled("factory_skill_references");
+        }
+        if skill_references == SkillReferenceSupport::AnonymousPublic {
+            builder = builder.with_feature_enabled("anonymous_public");
         }
         builder.build()
     }
@@ -81,8 +104,19 @@ pub struct BootstrapTaskOutput {
 #[derive(cynic::QueryFragment, Debug)]
 #[cynic(graphql_type = "Task", variables = "ExecutionBootstrapVariables")]
 pub struct BootstrapTask {
+    #[cynic(feature = "legacy_forge_instances")]
     #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events)]
-    pub execution_config: ExecutionConfiguration,
+    pub execution_config: Option<ExecutionConfiguration>,
+    #[cynic(
+        alias,
+        rename = "executionConfig",
+        feature = "code_forge_instances_without_features"
+    )]
+    #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events, supportsCodeForgeInstances: true)]
+    pub qualified_execution_config: Option<ExecutionConfiguration>,
+    #[cynic(alias, rename = "executionConfig", feature = "execution_features")]
+    #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events, supportsCodeForgeInstances: true, capabilities: $capabilities)]
+    pub feature_execution_config: Option<ExecutionConfiguration>,
     pub attachments: Vec<TaskAttachment>,
 }
 
@@ -92,6 +126,8 @@ pub struct ExecutionConfiguration {
     pub session_agent_messages: Option<bool>,
     #[cynic(feature = "session_lifecycle_events")]
     pub session_lifecycle_events: Option<bool>,
+    #[cynic(feature = "execution_features")]
+    pub enabled_features: Option<Vec<String>>,
     pub task_id: cynic::Id,
     pub execution_id: cynic::Id,
     pub conversation_id: Option<cynic::Id>,
@@ -184,6 +220,8 @@ pub struct FactoryBranchExecutionConfig {
 #[derive(cynic::QueryFragment, Clone, Debug)]
 pub struct FactoryImportedSkillReference {
     pub import_file: String,
+    #[cynic(feature = "anonymous_public")]
+    pub anonymous_public: Option<bool>,
     pub forge: CodeForge,
     pub owner: String,
     pub repo: String,
@@ -242,6 +280,10 @@ pub struct ExecutionRepositoryRef {
 #[derive(cynic::QueryFragment, Clone, Debug)]
 pub struct SourceRepo {
     pub code_forge: CodeForge,
+    #[cynic(feature = "code_forge_instances")]
+    pub git_host: Option<String>,
+    #[cynic(feature = "code_forge_instances")]
+    pub code_forge_instance_uid: Option<cynic::Id>,
     pub owner: String,
     pub repo: String,
 }
@@ -249,6 +291,10 @@ pub struct SourceRepo {
 #[derive(cynic::QueryFragment, Clone, Debug)]
 pub struct ExecutionRepository {
     pub forge: CodeForge,
+    #[cynic(feature = "code_forge_instances")]
+    pub git_host: Option<String>,
+    #[cynic(feature = "code_forge_instances")]
+    pub code_forge_instance_uid: Option<cynic::Id>,
     pub owner: String,
     pub name: String,
     #[cynic(rename = "ref")]

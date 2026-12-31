@@ -13,7 +13,7 @@ use warpui::{ModelContext, SingletonEntity};
 use super::response_stream::ResponseStreamId;
 use super::{BlocklistAIController, RequestInput};
 use crate::ai::agent::conversation::{ConversationDriver, ConversationStatus};
-use crate::ai::agent::{BaseUserQuery, CancellationReason};
+use crate::ai::agent::{BaseUserQuery, CancellationReason, RenderableAIError};
 use crate::ai::blocklist::history_model::{BlocklistAIHistoryModel, UpdateHistoryError};
 use crate::ai::blocklist::{QueuedQuery, QueuedQueryId, QueuedQueryModel};
 use crate::workspaces::user_workspaces::ResolvedTeamScope;
@@ -195,6 +195,45 @@ impl BlocklistAIController {
                 conversation_id,
                 terminal_surface_id,
                 reason,
+                ctx,
+            );
+        });
+    }
+
+    /// Ends the harness-driven turn open on `stream_id` with a recognized user-facing error,
+    /// completing the stream directly so it bypasses `StreamFinished::Reason::InternalError`'s
+    /// generic wrapper while still sending a terminal event to shared-session viewers.
+    pub(in crate::ai) fn fail_external_harness_turn(
+        &mut self,
+        stream_id: &ResponseStreamId,
+        error: RenderableAIError,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let Some(conversation_id) =
+            BlocklistAIHistoryModel::as_ref(ctx).conversation_for_response_stream(stream_id)
+        else {
+            log::warn!("No conversation for external harness response stream {stream_id:?}");
+            return;
+        };
+        let finished = ResponseEvent {
+            r#type: Some(response_event::Type::Finished(StreamFinished {
+                reason: Some(stream_finished::Reason::InternalError(
+                    stream_finished::InternalError {
+                        message: error.to_string(),
+                    },
+                )),
+                ..Default::default()
+            })),
+        };
+        self.tee_response_event_to_viewers(&finished, conversation_id, ctx);
+        let terminal_surface_id = self.terminal_surface_id;
+        BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+            history.mark_response_stream_completed_with_error(
+                error,
+                /*recovery_pending*/ false,
+                stream_id,
+                conversation_id,
+                terminal_surface_id,
                 ctx,
             );
         });

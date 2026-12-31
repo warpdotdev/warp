@@ -4,9 +4,13 @@
 //! on what they reject a prompt for, so the reading rests on what every agent shares: whether its
 //! connection is still open, and the protocol's code for a session it no longer has. What one
 //! adapter is known to mean by an error refines that reading and never replaces it.
+use serde_json::Value;
 use warp_cli::agent::Harness;
 
-use super::connection::RpcError;
+use super::connection::{
+    AUTHENTICATION_REQUIRED, INTERNAL_ERROR, RpcError, truncate_rendered_data,
+};
+use crate::ai::agent::RenderableAIError;
 
 /// The Codex adapter's code for its app-server exiting under a turn.
 const CODEX_APP_SERVER_EXITED: i64 = 1001;
@@ -16,6 +20,13 @@ const CLAUDE_INCOMPLETE_TOOL_CALL: &str = "incomplete_tool_call";
 
 /// The prefix of Anthropic's ids for tool calls the API runs itself.
 const SERVER_TOOL_CALL_ID_PREFIX: &str = "srvtoolu_";
+
+/// Anthropic's message for a workspace API usage limit reached during a turn.
+const ANTHROPIC_USAGE_LIMIT_PHRASE: &str =
+    "You have reached your specified workspace API usage limits";
+
+/// Codex's `data.codexErrorInfo` value for a workspace or account usage limit.
+const CODEX_USAGE_LIMIT_EXCEEDED: &str = "usageLimitExceeded";
 
 /// Why a prompt turn failed, as far as the session is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +68,12 @@ pub(super) fn read_prompt_error(
     let hint = match harness {
         Harness::Claude => claude_hint(error),
         Harness::Codex => codex_hint(error),
-        Harness::Gemini | Harness::Pi | Harness::Oz | Harness::OpenCode | Harness::Unknown => None,
+        Harness::Gemini
+        | Harness::Pi
+        | Harness::Antigravity
+        | Harness::Oz
+        | Harness::OpenCode
+        | Harness::Unknown => None,
     };
     hint.unwrap_or(PromptErrorReading::Failed(TurnFailure::TurnFailed))
 }
@@ -115,6 +131,80 @@ fn only_server_tool_calls(message: &str) -> bool {
                         .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
             })
     })
+}
+
+/// Classifies a recognized user-actionable ACP turn error into a [`RenderableAIError`].
+/// Returns `None` for unrecognized errors so they stay on the generic internal-error path.
+pub(super) fn classify_user_facing_turn_error(
+    harness: Harness,
+    error: &anyhow::Error,
+) -> Option<RenderableAIError> {
+    let rpc_error = error.downcast_ref::<RpcError>()?;
+    if rpc_error.code == AUTHENTICATION_REQUIRED {
+        return Some(RenderableAIError::HarnessAuthFailed {
+            message: format_turn_auth_error(harness, rpc_error),
+        });
+    }
+    if rpc_error.code == INTERNAL_ERROR
+        && let Some(message) = format_provider_usage_limit_error(harness, rpc_error)
+    {
+        return Some(RenderableAIError::ProviderUsageLimit { message });
+    }
+    None
+}
+
+fn format_turn_auth_error(harness: Harness, rpc_error: &RpcError) -> String {
+    let detail = rpc_error.detail();
+    let detail = detail.trim();
+    if detail.is_empty() {
+        format!(
+            "Harness '{harness}' authentication failed. Check or refresh the credentials or API key configured for this harness on the runner or environment."
+        )
+    } else {
+        let separator = sentence_separator(detail);
+        format!(
+            "Harness '{harness}' authentication failed: {detail}{separator}Check or refresh the credentials or API key configured for this harness on the runner or environment."
+        )
+    }
+}
+
+fn format_provider_usage_limit_error(harness: Harness, rpc_error: &RpcError) -> Option<String> {
+    if let Some(detail) = extract_anthropic_usage_limit_detail(rpc_error) {
+        let separator = sentence_separator(&detail);
+        return Some(format!(
+            "Provider API usage limit reached for harness '{harness}': {detail}{separator}Check your provider workspace billing and usage limits."
+        ));
+    }
+    let is_codex_usage_limit = rpc_error
+        .data
+        .as_ref()
+        .and_then(|data| data.get("codexErrorInfo"))
+        .and_then(Value::as_str)
+        == Some(CODEX_USAGE_LIMIT_EXCEEDED);
+    if is_codex_usage_limit {
+        return Some(format!(
+            "Provider API usage limit reached for harness '{harness}'. Check your provider workspace billing and usage limits."
+        ));
+    }
+    None
+}
+
+fn extract_anthropic_usage_limit_detail(rpc_error: &RpcError) -> Option<String> {
+    let raw = if let Some(idx) = rpc_error.message.find(ANTHROPIC_USAGE_LIMIT_PHRASE) {
+        rpc_error.message[idx..].trim()
+    } else {
+        let data_str = rpc_error.data.as_ref()?.as_str()?;
+        let idx = data_str.find(ANTHROPIC_USAGE_LIMIT_PHRASE)?;
+        data_str[idx..].trim()
+    };
+    Some(truncate_rendered_data(raw))
+}
+
+fn sentence_separator(text: &str) -> &'static str {
+    match text.chars().last() {
+        Some('.' | '!' | '?') => " ",
+        _ => ". ",
+    }
 }
 
 #[cfg(test)]

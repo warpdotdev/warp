@@ -145,6 +145,8 @@ pub(crate) struct PendingDeferredHookSource {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct RepoIdentityKey {
     forge: warp_cli::agent::RepositoryForge,
+    host: String,
+    instance_uid: Option<String>,
     owner: String,
     repo: String,
 }
@@ -152,8 +154,14 @@ struct RepoIdentityKey {
 #[cfg(feature = "local_fs")]
 impl RepoIdentityKey {
     fn from_identity(identity: &warp_cli::agent::RepositoryIdentity) -> Self {
-        let (forge, owner, repo) = identity.identity();
-        Self { forge, owner, repo }
+        let (forge, host, instance_uid, owner, repo) = identity.identity();
+        Self {
+            forge,
+            host,
+            instance_uid,
+            owner,
+            repo,
+        }
     }
 }
 

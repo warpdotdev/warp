@@ -9,6 +9,7 @@ license.workspace = true
 [[bin]]
 name = "use_computer"
 path = "src/bin/use_computer.rs"
+test = false
 
 [features]
 test-util = []

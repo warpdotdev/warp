@@ -86,6 +86,43 @@ fn server_overloaded_is_error_with_resource_unavailable() {
 }
 
 #[test]
+fn harness_auth_failed_is_failed_with_auth_required_and_acp_metrics_category() {
+    let (state, update) = classify_renderable_error(&RenderableAIError::HarnessAuthFailed {
+        message: "Harness 'claude' authentication failed: Authentication required.".to_string(),
+    });
+    assert_eq!(state, AgentTaskState::Failed);
+    let update = update.expect("expected TaskStatusUpdate");
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::AuthenticationRequired)
+    );
+    assert_eq!(
+        update
+            .platform_error
+            .as_ref()
+            .and_then(|err| err.metrics_category.as_deref()),
+        Some("acp_auth_failed")
+    );
+    assert!(
+        update
+            .message
+            .contains("Harness 'claude' authentication failed")
+    );
+}
+
+#[test]
+fn provider_usage_limit_is_failed_with_budget_exceeded() {
+    assert_update(
+        classify_renderable_error(&RenderableAIError::ProviderUsageLimit {
+            message: "Provider API usage limit reached for harness 'claude'.".to_string(),
+        }),
+        AgentTaskState::Failed,
+        Some(PlatformErrorCode::BudgetExceeded),
+        Some("Provider API usage limit reached"),
+    );
+}
+
+#[test]
 fn internal_warp_error_is_error() {
     assert_update(
         classify_renderable_error(&RenderableAIError::InternalWarpError),

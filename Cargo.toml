@@ -355,7 +355,7 @@ version-compare = "0.1"
 vte = { git = "https://github.com/warpdotdev/vte.git", rev = "4b399c87b63ba88f45709edaa6383fc519f6c900", default-features = false }
 walkdir = "2"
 warp-workflows = { git = "https://github.com/warpdotdev/workflows", rev = "793a98ddda6ef19682aed66364faebd2829f0e01" }
-warp_multi_agent_api = { git = "https://github.com/warpdotdev/warp-proto-apis.git", rev = "1493ff4edeca9b78cd07cb102a114c21f15f0166" }
+warp_multi_agent_api = { git = "https://github.com/warpdotdev/warp-proto-apis.git", rev = "d7427a1b250a2a6dbc0a2a1ee9e898d8b196b6f0" }
 wasm-bindgen = "0.2.89"
 wasm-bindgen-futures = "0.4.42"
 web-sys = { version = "0.3.69", features = [
@@ -452,7 +452,15 @@ debug = "line-tables-only"
 # location while retaining the debug information.
 split-debuginfo = "unpacked"
 
+# Skip DWARF debuginfo for proc-macros and build scripts in dev/test builds.
+# They do not appear in runtime or test panic backtraces.
+[profile.dev.build-override]
+debug = 0
+
 [profile.dev.package]
+# Avoid 256-CGU generic/metadata duplication on the ~1.27M-LOC `warp` crate; speeds up both clean
+# and incremental dev/test builds.
+warp.codegen-units = 32
 # Improve the performance of core terminal logic.
 warp_terminal.opt-level = 3
 # Minimize the runtime overhead of CPU profiling at the cost of a small
@@ -483,6 +491,13 @@ fdeflate.opt-level = 3
 image.opt-level = 3
 png.opt-level = 3
 miniz_oxide.opt-level = 3
+
+# Skip DWARF line tables for third-party dependencies in dev/test builds.
+# Workspace crates still inherit `debug = "line-tables-only"` from `[profile.dev]`,
+# preserving full file:line backtraces for Warp code and demangled function names
+# for third-party frames while cutting clean build time and target/ size.
+[profile.dev.package."*"]
+debug = 0
 
 # A profile that behaves like release but enables ThinLTO, which should produce
 # binaries with better runtime performance with little build-time overhead.

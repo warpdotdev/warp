@@ -202,6 +202,7 @@ fn parsed_skill_at_location(
     provider: SkillProvider,
 ) -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         path,
         name: name.to_string(),
         description: String::new(),

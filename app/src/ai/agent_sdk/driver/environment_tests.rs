@@ -64,19 +64,27 @@ fn assignment_command_failure_redacts_command_and_output() {
 }
 
 #[test]
-fn assignment_shell_exit_redacts_command() {
+fn assignment_shell_exit_redacts_command_and_output() {
     let error = super::ShellCommandKind::Assignment.classify_error(
         PrepareEnvironmentError::TerminalDriver {
             source: AgentDriverError::SetupCommandExitedShell {
                 command: "exit # AKIAIOSFODNN7EXAMPLE".into(),
+                output: Some("  fatal: https://user:secret@example.com/repo.git  ".into()),
             },
         },
     );
-    assert!(matches!(
-        &error,
-        PrepareEnvironmentError::AssignmentCommandExitedShell { .. }
-    ));
+    match &error {
+        PrepareEnvironmentError::AssignmentCommandExitedShell { command, output } => {
+            assert!(!command.contains("AKIAIOSFODNN7EXAMPLE"));
+            assert_eq!(
+                output.as_deref(),
+                Some("fatal: https://***@example.com/repo.git")
+            );
+        }
+        other => panic!("expected AssignmentCommandExitedShell, got {other:?}"),
+    }
     assert!(!format!("{error:?}").contains("AKIAIOSFODNN7EXAMPLE"));
+    assert!(!format!("{error:?}").contains("user:secret"));
 }
 
 #[test]
@@ -409,13 +417,28 @@ fn resolved_repositories_apply_origin_policy_per_checkout() {
 }
 
 #[test]
-fn deferred_policy_keeps_same_name_identities_for_unused_target_selection() {
+fn eager_checkouts_on_different_github_hosts_cannot_use_the_same_directory() {
+    let public = resolved_repo(CodeForge::GitHub, "owner", "repo");
+    let mut enterprise = public.clone();
+    enterprise.source.git_host = Some("github.company.com".into());
+    enterprise.source.code_forge_instance_uid = Some("enterprise".into());
+    let result =
+        WorkspaceConfiguration::from_resolved(vec![public, enterprise], Vec::new(), Vec::new());
+    assert!(
+        matches!(result, Err(PrepareEnvironmentError::CloneDirectoryCollision {
+        first_owner, second_owner, ..
+    }) if first_owner == "github.com/owner" && second_owner == "github.company.com/owner")
+    );
+}
+
+#[test]
+fn deferred_policy_keeps_identities_for_unused_target_selection() {
     let root = tempfile::TempDir::new().unwrap();
     let mut workspace = WorkspaceConfiguration::from_resolved(
         Vec::new(),
         vec![
             resolved_repo(CodeForge::GitHub, "first", "api"),
-            resolved_repo(CodeForge::GitLab, "second", "api"),
+            resolved_repo(CodeForge::GitLab, "second", "api-other"),
         ],
         Vec::new(),
     )
@@ -716,11 +739,14 @@ fn checkout_batch<const COUNT: usize>(checkout_names: [&str; COUNT]) -> Checkout
         repositories: checkout_names
             .into_iter()
             .map(|checkout_name| CheckoutRequest {
+                anonymous_public: false,
                 expected_sha: None,
                 remove_origin: false,
                 reuse_objects_from: None,
 
                 source: RepositoryIdentity {
+                    git_host: None,
+                    code_forge_instance_uid: None,
                     code_forge: RepositoryForge::GitHub,
                     repo_owner: "warpdotdev".to_owned(),
                     repo_name: checkout_name.to_owned(),
@@ -757,6 +783,7 @@ fn setup_deadline_preserves_shell_exit_error() {
         ready(Err(PrepareEnvironmentError::TerminalDriver {
             source: AgentDriverError::SetupCommandExitedShell {
                 command: "./setup.sh".to_string(),
+                output: None,
             },
         })),
         pending::<()>(),
@@ -1019,6 +1046,8 @@ fn commit_head_override(
     sha: &str,
 ) -> RepositoryPreparationOverride {
     RepositoryPreparationOverride {
+        git_host: None,
+        code_forge_instance_uid: None,
         code_forge,
         repo_owner: owner.to_string(),
         repo_name: repo.to_string(),
@@ -1155,11 +1184,15 @@ fn substitution_override(
     target_repo: &str,
 ) -> RepositoryPreparationOverride {
     RepositoryPreparationOverride {
+        git_host: None,
+        code_forge_instance_uid: None,
         code_forge: RepositoryForge::GitHub,
         repo_owner: owner.to_string(),
         repo_name: repo.to_string(),
         head: RepositoryHeadRef::CommitSha(sha.to_string()),
         clone_from: Some(RepositoryIdentity {
+            git_host: None,
+            code_forge_instance_uid: None,
             code_forge: RepositoryForge::GitHub,
             repo_owner: target_owner.to_string(),
             repo_name: target_repo.to_string(),
@@ -1247,7 +1280,7 @@ fn merge_repos_rejects_clone_directory_collisions() {
             repo_name,
             first_owner,
             second_owner,
-        } if repo_name == "widget" && first_owner == "a" && second_owner == "b"
+        } if repo_name == "widget" && first_owner == "github.com/a" && second_owner == "gitlab.com/b"
     ));
 }
 
@@ -1297,7 +1330,7 @@ fn resolved_empty_eager_membership_skips_preparation_with_deferred_inventory() {
 #[test]
 fn resolved_workspace_keeps_deferred_inventory_out_of_preparation() {
     let eager = repo(CodeForge::GitHub, "acme", "billing");
-    let deferred = vec![resolved_repo(CodeForge::GitLab, "other", "billing")];
+    let deferred = vec![resolved_repo(CodeForge::GitLab, "other", "inventory")];
     let workspace = WorkspaceConfiguration::from_resolved(
         vec![ResolvedRepository {
             expected_sha: None,
@@ -1526,6 +1559,8 @@ fn clone_requests_reject_a_mixed_repository_missing_forge() {
                 "warp".to_string(),
             ),
             SourceRepo {
+                git_host: None,
+                code_forge_instance_uid: None,
                 code_forge: None,
                 owner: "platform/backend".to_string(),
                 repo: "api".to_string(),
@@ -1564,6 +1599,8 @@ fn clone_requests_reject_an_omitted_forge_when_github_is_paired_with_an_unknown_
                 "warp".to_string(),
             ),
             SourceRepo {
+                git_host: None,
+                code_forge_instance_uid: None,
                 code_forge: None,
                 owner: "acme".to_string(),
                 repo: "widgets".to_string(),

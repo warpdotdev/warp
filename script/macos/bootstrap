@@ -48,14 +48,15 @@ if ! command -v cargo; then
     exit 1
 fi
 
-# Install various binaries through cargo.
-"$PWD"/script/install_cargo_test_deps
-"$PWD"/script/install_cargo_release_deps
-"$PWD"/script/install_cargo_bundle
-
 # Homebrew asks for confirmation before installing by default; opt out so
 # bootstrap runs non-interactively.
 export HOMEBREW_NO_ASK=1
+
+# Install macOS build dependencies and cargo binaries.
+"$PWD"/script/macos/install_build_deps
+"$PWD"/script/install_cargo_test_deps
+"$PWD"/script/install_cargo_release_deps
+"$PWD"/script/install_cargo_bundle
 
 # Update brew
 brew update

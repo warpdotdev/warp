@@ -133,6 +133,7 @@ impl<const N: usize> Counters<N> {
     }
 }
 
+#[derive(Clone, Debug)]
 pub(crate) struct Accounting<const N: usize> {
     pub(crate) total: Counters<N>,
     groups: BTreeMap<Attribution, Counters<N>>,

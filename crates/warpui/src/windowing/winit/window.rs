@@ -753,18 +753,26 @@ impl Window {
 
         let gpu_power_preference = window_options.gpu_power_preference;
         let backend_preference = window_options.backend_preference.map(to_wgpu_backend);
-        let resources = Resources::new(
-            window.clone(),
-            gpu_power_preference,
-            backend_preference,
-            &window_options.on_gpu_device_info_reported,
-            initial_surface_size,
-            downrank_non_nvidia_vulkan_adapters,
-        )?;
+        let rendering_resources = if super::app::should_skip_gpu_rendering() {
+            None
+        } else {
+            let resources = Resources::new(
+                window.clone(),
+                gpu_power_preference,
+                backend_preference,
+                &window_options.on_gpu_device_info_reported,
+                initial_surface_size,
+                downrank_non_nvidia_vulkan_adapters,
+            )?;
 
-        enable_decorations_if_needed(&window, &resources.adapter.get_info());
+            enable_decorations_if_needed(&window, &resources.adapter.get_info());
 
-        let renderer = Renderer::new(&resources, GlyphConfig::default());
+            let renderer = Renderer::new(&resources, GlyphConfig::default());
+            Some(RenderingResources {
+                resources,
+                renderer,
+            })
+        };
 
         let window_id = window.id();
         self.inner.replace(Some(Inner {
@@ -773,10 +781,7 @@ impl Window {
             is_cloaked: true,
             gpu_power_preference,
             backend_preference,
-            rendering_resources: Some(RenderingResources {
-                resources,
-                renderer,
-            }),
+            rendering_resources,
             on_gpu_device_selected: window_options.on_gpu_device_info_reported,
             active_drag_resize_direction: None,
             surface_size: initial_surface_size,
@@ -898,6 +903,9 @@ impl Window {
     /// Drops the window's renderer and all associated resources.
     #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     pub fn drop_renderer(&self, display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) {
+        if super::app::should_skip_gpu_rendering() {
+            return;
+        }
         let mut inner = self.inner.borrow_mut();
         let Some(inner) = inner.as_mut() else {
             log::warn!("Tried to drop a window's renderer before it had been fully initialized");
@@ -915,6 +923,9 @@ impl Window {
     /// Recreates the window's renderer and all associated resources.
     #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     pub fn recreate_renderer(&self, downrank_non_nvidia_vulkan_adapters: bool) {
+        if super::app::should_skip_gpu_rendering() {
+            return;
+        }
         let mut inner = self.inner.borrow_mut();
         let Some(inner) = inner.as_mut() else {
             log::warn!(
