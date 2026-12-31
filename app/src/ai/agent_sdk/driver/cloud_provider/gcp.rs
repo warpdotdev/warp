@@ -15,6 +15,7 @@ use warpui::{ModelSpawner, SingletonEntity as _};
 
 use super::super::terminal::TerminalDriver;
 use super::{CloudProvider, CloudProviderSetupError, Result};
+use warp_cli::agent::Harness;
 
 /// Token lifetime for GCP executable-sourced credentials. The GCP client
 /// libraries handle refreshing automatically, so we keep this short.
@@ -196,6 +197,135 @@ impl CloudProvider for GcpCloudProvider {
             self.credentials
                 .cleanup()
                 .context("Failed to remove GCP credential files")
+                .map_err(|err| CloudProviderSetupError::new(Self::PROVIDER_NAME, err))
+        })
+    }
+}
+
+/// Environment flag signaling that Codex should configure its built-in `gcp`
+/// Vertex AI provider from `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, and
+/// `GOOGLE_APPLICATION_CREDENTIALS`.
+pub(crate) const WARP_CODEX_VERTEX_PROVIDER_ENV: &str = "WARP_CODEX_VERTEX_PROVIDER";
+
+/// Non-secret Google Cloud Vertex AI and Workload Identity Federation coordinates
+/// for third-party harnesses running inside a cloud sandbox.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct VertexInferenceConfig {
+    pub project_id: String,
+    pub location: String,
+    pub project_number: String,
+    pub pool_id: String,
+    pub provider_id: String,
+    pub service_account_email: Option<String>,
+}
+
+impl From<warp_graphql::queries::execution_config::GoogleVertexInferenceClientConfig>
+    for VertexInferenceConfig
+{
+    fn from(
+        value: warp_graphql::queries::execution_config::GoogleVertexInferenceClientConfig,
+    ) -> Self {
+        Self {
+            project_id: value.project_id,
+            location: value.location,
+            project_number: value.project_number,
+            pool_id: value.pool_id,
+            provider_id: value.provider_id,
+            service_account_email: value.service_account_email,
+        }
+    }
+}
+
+/// Provides keyless GCP Workload Identity Federation ADC credentials and Vertex
+/// AI routing environment variables for a third-party harness.
+pub(crate) struct VertexInferenceCloudProvider {
+    credentials: GcpCredentials,
+    project_id: String,
+    location: String,
+    harness: Harness,
+}
+
+impl VertexInferenceCloudProvider {
+    const PROVIDER_NAME: &'static str = "vertex_inference";
+
+    pub fn new(config: &VertexInferenceConfig, harness: Harness) -> Result<Option<Self>> {
+        if !matches!(harness, Harness::Claude | Harness::Codex) {
+            return Ok(None);
+        }
+        let federation_config = GcpFederationConfig {
+            project_number: config.project_number.clone(),
+            pool_id: config.pool_id.clone(),
+            provider_id: config.provider_id.clone(),
+            service_account_email: config.service_account_email.clone(),
+            token_lifetime: Some(TOKEN_LIFETIME),
+        };
+        let credentials = GcpCredentials::federated(&federation_config)
+            .context("Failed to prepare Vertex AI GCP federation credentials")
+            .map_err(|error| CloudProviderSetupError::new(Self::PROVIDER_NAME, error))?;
+        Ok(Some(Self {
+            credentials,
+            project_id: config.project_id.clone(),
+            location: config.location.clone(),
+            harness,
+        }))
+    }
+}
+
+impl CloudProvider for VertexInferenceCloudProvider {
+    fn env_vars(&self) -> Result<HashMap<OsString, OsString>> {
+        let mut vars = self.credentials.env_vars();
+        match self.harness {
+            Harness::Claude => {
+                vars.insert(
+                    OsString::from("CLAUDE_CODE_USE_VERTEX"),
+                    OsString::from("1"),
+                );
+                vars.insert(
+                    OsString::from("ANTHROPIC_VERTEX_PROJECT_ID"),
+                    OsString::from(&self.project_id),
+                );
+                vars.insert(
+                    OsString::from("CLOUD_ML_REGION"),
+                    OsString::from(&self.location),
+                );
+                vars.insert(
+                    OsString::from("CLAUDE_CODE_USE_BEDROCK"),
+                    OsString::from(""),
+                );
+                vars.insert(
+                    OsString::from("CLAUDE_CODE_USE_FOUNDRY"),
+                    OsString::from(""),
+                );
+            }
+            Harness::Codex => {
+                vars.insert(
+                    OsString::from("GOOGLE_CLOUD_PROJECT"),
+                    OsString::from(&self.project_id),
+                );
+                vars.insert(
+                    OsString::from("GOOGLE_CLOUD_LOCATION"),
+                    OsString::from(&self.location),
+                );
+                vars.insert(
+                    OsString::from(WARP_CODEX_VERTEX_PROVIDER_ENV),
+                    OsString::from("1"),
+                );
+            }
+            Harness::Oz
+            | Harness::OpenCode
+            | Harness::Gemini
+            | Harness::Pi
+            | Harness::Antigravity
+            | Harness::Unknown => {}
+        }
+        Ok(vars)
+    }
+
+    fn cleanup(self: Box<Self>) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+        Box::pin(async move {
+            self.credentials
+                .cleanup()
+                .context("Failed to remove Vertex AI GCP credential files")
                 .map_err(|err| CloudProviderSetupError::new(Self::PROVIDER_NAME, err))
         })
     }

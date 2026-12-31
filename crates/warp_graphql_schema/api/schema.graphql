@@ -5466,8 +5466,18 @@ type AWSBedrockInferenceClientConfig {
   region: String
 }
 
+type GoogleVertexInferenceClientConfig {
+  projectId: String!
+  location: String!
+  projectNumber: String!
+  poolId: String!
+  providerId: String!
+  serviceAccountEmail: String
+}
+
 type InferenceProviderClientConfigs {
   awsBedrock: AWSBedrockInferenceClientConfig
+  googleVertex: GoogleVertexInferenceClientConfig
 }
 
 """
