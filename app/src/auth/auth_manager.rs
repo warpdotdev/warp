@@ -14,7 +14,7 @@ use warp_core::channel::ChannelState;
 use warp_core::send_telemetry_from_ctx;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
-use warp_graphql::client::get_user_facing_error_message;
+use warp_graphql::client::{GraphQLError, get_user_facing_error_message};
 use warp_graphql::mutations::create_anonymous_user::{
     AnonymousUserType, CreateAnonymousUserResult,
 };
@@ -586,9 +586,19 @@ impl AuthManager {
                 ctx.emit(AuthManagerEvent::AuthComplete);
             }
             Err(error) => {
-                match error {
+                match &error {
                     UserAuthenticationError::DeniedAccessToken(_) => {
                         self.set_needs_reauth(true, ctx);
+                    }
+                    UserAuthenticationError::Unexpected(inner)
+                        if inner.chain().any(|cause| {
+                            matches!(
+                                cause.downcast_ref::<GraphQLError>(),
+                                Some(GraphQLError::SsoRequired)
+                            )
+                        }) =>
+                    {
+                        self.set_sso_required(true, ctx);
                     }
                     UserAuthenticationError::UserAccountDisabled(_) => {}
                     UserAuthenticationError::DeviceCodeRequestTimedOut { .. } => {}

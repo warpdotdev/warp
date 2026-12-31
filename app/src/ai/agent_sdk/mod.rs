@@ -2527,6 +2527,14 @@ fn authenticate_and_execute(
                 };
                 report_fatal_error(anyhow::anyhow!(message), ctx);
             }
+            AuthManagerEvent::SsoRequired => {
+                dispatched = true;
+                execute_once = None;
+                report_fatal_error(
+                    anyhow::anyhow!("Your organization requires SSO. {login_hint}"),
+                    ctx,
+                );
+            }
             AuthManagerEvent::AuthFailed(err) => {
                 dispatched = true;
                 execute_once = None;

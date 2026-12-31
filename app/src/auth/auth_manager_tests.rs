@@ -434,3 +434,34 @@ fn test_sso_required_deduplicates_events_and_clears_on_logout() {
         assert_eq!(sso_event_count.load(std::sync::atomic::Ordering::SeqCst), 2);
     });
 }
+
+#[test]
+fn test_on_user_fetched_sso_required_emits_sso_required_before_auth_failed() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+
+        let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let events_clone = events.clone();
+        let auth_manager_handle = AuthManager::handle(&app);
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&auth_manager_handle, move |_, event, _| {
+                let label = match event {
+                    AuthManagerEvent::SsoRequired => "sso_required",
+                    AuthManagerEvent::AuthFailed(_) => "auth_failed",
+                    _ => return,
+                };
+                events_clone.lock().push(label);
+            });
+        });
+
+        auth_manager_handle.update(&mut app, |auth_manager, ctx| {
+            let err = UserAuthenticationError::Unexpected(
+                anyhow::Error::new(warp_graphql::client::GraphQLError::SsoRequired)
+                    .context("Failed to fetch user response data"),
+            );
+            auth_manager.on_user_fetched(Err(err), ctx);
+        });
+
+        assert_eq!(*events.lock(), vec!["sso_required", "auth_failed"]);
+    });
+}
