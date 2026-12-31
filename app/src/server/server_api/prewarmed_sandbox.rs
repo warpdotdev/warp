@@ -184,6 +184,7 @@ pub struct PrewarmedSandboxConfiguration {
     pub git_credentials: Vec<RestrictedTaskGitCredential>,
     /// Supplies secret values for the terminal environment and MCP configuration.
     pub managed_secrets: HashMap<String, ManagedSecretValue>,
+    pub credential_proxy_required: bool,
     /// Sets the server deadline that the standby process must exit before.
     pub expires_at: DateTime<Utc>,
 }
@@ -247,6 +248,7 @@ impl TryFrom<GraphqlConfiguration> for PrewarmedSandboxConfiguration {
                     .collect(),
             )
             .context("Invalid pre-warmed sandbox managed secrets")?,
+            credential_proxy_required: config.credential_proxy_required.unwrap_or(false),
             expires_at: config.expires_at.utc(),
         })
     }
@@ -312,6 +314,8 @@ pub enum PrewarmedSandboxControlEvent {
         runtime_env: HashMap<String, String>,
         api_key: String,
         expires_at: DateTime<Utc>,
+        #[serde(default)]
+        credential_proxy_required: bool,
     },
     /// Precedes the server closing the socket because the sandbox will never serve a run.
     Retired { reason: Option<String> },
@@ -530,12 +534,15 @@ impl PrewarmedSandboxClient for ServerApi {
     ) -> Result<PrewarmedSandboxConfiguration> {
         let mut renewal = true;
         let mut instances = true;
+        let mut credential_proxy =
+            crate::ai::agent_sdk::driver::standby_credential_proxy::standby_credential_proxy_supported();
         loop {
             let operation = PrewarmedSandboxConfig::build_with_renewal(
                 PrewarmedSandboxConfigVariables {
                     input: PrewarmedSandboxConfigInput {
                         standby_credential_renewal_contract_version: renewal.then_some(1),
                         supports_code_forge_instances: instances.then_some(true),
+                        supports_credential_proxy: credential_proxy.then_some(true),
                         sandbox_id: sandbox_id.into(),
                         github_credential_contract_version: Some(if instances { 2 } else { 1 }),
                         runner_preparation_contract_version: Some(1),
@@ -549,6 +556,12 @@ impl PrewarmedSandboxClient for ServerApi {
                 renewal,
             )?;
             let response = match self.send_graphql_request(operation, None).await {
+                Err(error)
+                    if credential_proxy && is_unknown_credential_proxy_schema_error(&error) =>
+                {
+                    credential_proxy = false;
+                    continue;
+                }
                 Err(error) if instances && is_unknown_code_forge_schema_error(&error) => {
                     instances = false;
                     continue;
@@ -688,3 +701,8 @@ async fn bounded_request<T>(
 #[cfg(test)]
 #[path = "prewarmed_sandbox_tests.rs"]
 pub(crate) mod tests;
+
+fn is_unknown_credential_proxy_schema_error(error: &anyhow::Error) -> bool {
+    let message = error.to_string();
+    message.contains("supportsCredentialProxy") || message.contains("credentialProxyRequired")
+}

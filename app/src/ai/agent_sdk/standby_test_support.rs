@@ -275,6 +275,7 @@ pub(super) fn assignment(execution_id: &str, clock: &TestClock) -> PrewarmedSand
             ..execution_config()
         }),
         runtime_env: Default::default(),
+        credential_proxy_required: false,
         api_key: "test-run-key".into(),
         expires_at: clock.now() + TimeDelta::minutes(10),
     }
