@@ -264,6 +264,7 @@ fn sanitized_request_error_category(error: &anyhow::Error) -> Option<Cow<'static
                 GraphQLError::AnonymousSessionRejected => {
                     Cow::Borrowed("anonymous session rejected")
                 }
+                GraphQLError::SsoRequired => Cow::Borrowed("SSO required"),
                 GraphQLError::HttpError { status, .. } => {
                     Cow::Owned(format!("HTTP {}", status.as_u16()))
                 }

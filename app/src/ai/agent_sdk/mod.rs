@@ -2408,6 +2408,13 @@ fn launch_command(
     let requires_auth = command_requires_auth(&command);
 
     if !requires_auth {
+        if matches!(command, CliCommand::Login) {
+            return ensure_iap_then(ctx, move |ctx| {
+                if let Err(err) = dispatch_command(ctx, command, global_options) {
+                    report_fatal_error(err, ctx);
+                }
+            });
+        }
         return dispatch_command(ctx, command, global_options);
     }
 
@@ -2435,26 +2442,27 @@ pub fn authenticate_then_execute(
         return Err(anyhow::anyhow!("You are not logged in. {}", login_hint));
     };
 
-    // On staging the warp-server is fronted by IAP, so establish an IAP token
-    // before *any* warp-server request.
+    let login_hint = login_hint.to_owned();
+    ensure_iap_then(ctx, move |ctx| {
+        authenticate_and_execute(ctx, parent_span, authentication, login_hint, execute);
+    })
+}
+
+fn ensure_iap_then(
+    ctx: &mut AppContext,
+    on_ready: impl FnOnce(&mut AppContext) + 'static,
+) -> anyhow::Result<()> {
+    let parent_span = tracing::Span::current();
     let iap = IapManager::handle(ctx);
     if !iap.as_ref(ctx).is_enabled() || iap.as_ref(ctx).has_valid_token() {
-        authenticate_and_execute(
-            ctx,
-            parent_span,
-            authentication,
-            login_hint.to_owned(),
-            execute,
-        );
+        on_ready(ctx);
         return Ok(());
     }
 
-    let mut execute = Some(execute);
+    let mut on_ready = Some(on_ready);
     let mut handled = false;
-    let parent_span_for_iap = parent_span.clone();
-    let login_hint = login_hint.to_owned();
     ctx.subscribe_to_model(&iap, move |_, event, ctx| {
-        let _guard = parent_span_for_iap.enter();
+        let _guard = parent_span.enter();
         if handled {
             return;
         }
@@ -2463,19 +2471,13 @@ pub fn authenticate_then_execute(
                 if IapManager::handle(ctx).as_ref(ctx).has_valid_token() =>
             {
                 handled = true;
-                if let Some(execute) = execute.take() {
-                    authenticate_and_execute(
-                        ctx,
-                        parent_span.clone(),
-                        authentication.clone(),
-                        login_hint.clone(),
-                        execute,
-                    );
+                if let Some(on_ready) = on_ready.take() {
+                    on_ready(ctx);
                 }
             }
             IapManagerEvent::AccessUnavailable => {
                 handled = true;
-                execute = None;
+                on_ready = None;
                 report_fatal_error(
                     anyhow::anyhow!("Timed out establishing IAP access to warp-server."),
                     ctx,
@@ -2526,6 +2528,14 @@ fn authenticate_and_execute(
                     format!("Your credentials are invalid. {} If it appears that you are already logged in, log out and log in again.", login_hint)
                 };
                 report_fatal_error(anyhow::anyhow!(message), ctx);
+            }
+            AuthManagerEvent::SsoRequired => {
+                dispatched = true;
+                execute_once = None;
+                report_fatal_error(
+                    anyhow::anyhow!("Your organization requires SSO. {login_hint}"),
+                    ctx,
+                );
             }
             AuthManagerEvent::AuthFailed(err) => {
                 dispatched = true;
