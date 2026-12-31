@@ -1,5 +1,19 @@
 use warp_core::telemetry::TelemetryEventDesc;
 
+#[test]
+#[cfg(not(target_family = "wasm"))]
+fn retired_agent_events_are_not_registered() {
+    let retired_events = [
+        "AI Input Not Sent",
+        "AgentMode.Grep.Failed",
+        "AgentMode.ExitedShellProcess",
+        "MCP Tool Call Accepted",
+    ];
+    for event in warp_core::telemetry::all_events() {
+        assert!(!retired_events.contains(&event.name()), "{}", event.name());
+    }
+}
+
 #[derive(Debug)]
 enum TelemetryEventPropertyError {
     // The variant data is never directly read, but it's used for error formatting if the test
