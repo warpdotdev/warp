@@ -534,8 +534,11 @@ impl PrewarmedSandboxClient for ServerApi {
     ) -> Result<PrewarmedSandboxConfiguration> {
         let mut renewal = true;
         let mut instances = true;
+        #[cfg(not(target_family = "wasm"))]
         let mut credential_proxy =
             crate::ai::agent_sdk::driver::standby_credential_proxy::standby_credential_proxy_supported();
+        #[cfg(target_family = "wasm")]
+        let mut credential_proxy = false;
         loop {
             let operation = PrewarmedSandboxConfig::build_with_renewal(
                 PrewarmedSandboxConfigVariables {
