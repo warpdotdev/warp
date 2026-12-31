@@ -32,13 +32,6 @@ pub enum PersistAction {
     DoNothing,
 }
 
-/// Active SSO re-authentication requirement triggered by a 401 `X-Warp-SSO-Required` response.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SsoRequiredState {
-    /// Validated WorkOS organization ID (`org_[0-9A-Za-z]{1,64}`), if supplied by the server.
-    pub organization_id: Option<String>,
-}
-
 /// AuthState holds information about the currently-logged in user.
 /// If you need to access AuthState, you can use the AuthStateProvider singleton model.
 pub struct AuthState {
@@ -52,8 +45,8 @@ pub struct AuthState {
     /// invalidated, meaning a reauth is required.
     needs_reauth: AtomicBool,
 
-    /// State set when the server rejects a non-SSO session with 401 `X-Warp-SSO-Required`.
-    sso_required: RwLock<Option<SsoRequiredState>>,
+    /// Tracks whether the server rejected a non-SSO session with 401 `X-Warp-SSO-Required`.
+    sso_required: AtomicBool,
 
     /// The current authentication credentials.
     credentials: RwLock<Option<Credentials>>,
@@ -65,7 +58,7 @@ impl AuthState {
             user: RwLock::new(None),
             anonymous_id: get_or_create_anonymous_id(ctx),
             needs_reauth: AtomicBool::new(false),
-            sso_required: RwLock::new(None),
+            sso_required: AtomicBool::new(false),
             credentials: RwLock::new(None),
         }
     }
@@ -95,7 +88,7 @@ impl AuthState {
             user: RwLock::new(Some(User::test())),
             anonymous_id: Uuid::new_v4(),
             needs_reauth: AtomicBool::new(false),
-            sso_required: RwLock::new(None),
+            sso_required: AtomicBool::new(false),
             credentials: RwLock::new(Some(Self::test_credentials())),
         }
     }
@@ -105,7 +98,7 @@ impl AuthState {
             user: RwLock::new(None),
             anonymous_id: Uuid::new_v4(),
             needs_reauth: AtomicBool::new(false),
-            sso_required: RwLock::new(None),
+            sso_required: AtomicBool::new(false),
             credentials: RwLock::new(None),
         }
     }
@@ -120,7 +113,7 @@ impl AuthState {
             })),
             anonymous_id: Uuid::new_v4(),
             needs_reauth: AtomicBool::new(false),
-            sso_required: RwLock::new(None),
+            sso_required: AtomicBool::new(false),
             credentials: RwLock::new(Some(Self::test_credentials())),
         }
     }
@@ -519,31 +512,16 @@ impl AuthState {
         !prev_needs_reauth && new_needs_reauth
     }
 
-    /// Returns the active SSO-required state if the server rejected the current session for SSO.
-    pub fn sso_required(&self) -> Option<SsoRequiredState> {
-        self.sso_required.read().clone()
+    /// Returns whether the server rejected the current session for SSO.
+    pub fn sso_required(&self) -> bool {
+        self.sso_required.load(Ordering::Relaxed)
     }
 
-    /// Marks the session as requiring SSO re-authentication.
-    ///
-    /// Returns `true` only on the transition from inactive to active so concurrent 401 responses
-    /// are deduplicated. If already active without a validated organization ID, upgrades it when a
-    /// subsequent response carries one without re-triggering the transition.
-    pub fn set_sso_required(&self, organization_id: Option<String>) -> bool {
-        let mut guard = self.sso_required.write();
-        if let Some(existing) = guard.as_mut() {
-            if existing.organization_id.is_none() && organization_id.is_some() {
-                existing.organization_id = organization_id;
-            }
-            return false;
-        }
-        *guard = Some(SsoRequiredState { organization_id });
-        true
-    }
-
-    /// Clears any active SSO-required state, returning `true` if one was active.
-    pub fn clear_sso_required(&self) -> bool {
-        self.sso_required.write().take().is_some()
+    /// Sets whether SSO re-authentication is required for the current user.
+    /// Returns whether the state transitioned from false to true.
+    pub fn set_sso_required(&self, new_sso_required: bool) -> bool {
+        let prev_sso_required = self.sso_required.swap(new_sso_required, Ordering::Relaxed);
+        !prev_sso_required && new_sso_required
     }
 
     /// Returns whether or not the renotification block to encourage anonymous users to sign up

@@ -729,7 +729,7 @@ pub(crate) fn is_transient_request_error(error: &anyhow::Error) -> bool {
                 GraphQLError::StagingAccessBlocked
                 | GraphQLError::IapChallengeBlocked
                 | GraphQLError::AnonymousSessionRejected
-                | GraphQLError::SsoRequired { .. } => {
+                | GraphQLError::SsoRequired => {
                     return false;
                 }
             }

@@ -417,7 +417,7 @@ impl TemplatableMCPServerManager {
                 | AuthEvent::NeedsReauth
                 | AuthEvent::UserAccountDisabled
                 | AuthEvent::IapChallengeReceived
-                | AuthEvent::SsoRequired { .. } => {}
+                | AuthEvent::SsoRequired => {}
             });
         }
 

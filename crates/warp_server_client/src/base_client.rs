@@ -515,18 +515,13 @@ impl BaseClient {
 
     /// Notifies the application when a 401 response carries `X-Warp-SSO-Required`.
     pub fn observe_sso_required(&self, response: &http_client::Response) -> bool {
-        if !self.is_auth_refresh_allowed() {
+        if !self.is_auth_refresh_allowed()
+            || !http_client::sso::is_sso_required_response(response.status(), response.headers())
+        {
             return false;
         }
-        let Some(sso_required) =
-            http_client::sso::parse_sso_required_response(response.status(), response.headers())
-        else {
-            return false;
-        };
         log::warn!("Received 401 with X-Warp-SSO-Required; notifying AuthManager");
-        if let Err(error) = self.send_auth_event(AuthEvent::SsoRequired {
-            organization_id: sso_required.organization_id,
-        }) {
+        if let Err(error) = self.send_auth_event(AuthEvent::SsoRequired) {
             log::warn!("Failed to enqueue SsoRequired event: {error}");
         }
         true
@@ -558,17 +553,12 @@ impl BaseClient {
                         );
                     }
                 } else if check_sso
-                    && let Some(sso_required) = http_client::sso::parse_sso_required_response(
-                        status,
-                        response.headers(),
-                    )
+                    && http_client::sso::is_sso_required_response(status, response.headers())
                 {
                     log::warn!(
                         "Received 401 with X-Warp-SSO-Required on eventsource; notifying AuthManager"
                     );
-                    if let Err(error) = event_sender.try_send(AuthEvent::SsoRequired {
-                        organization_id: sso_required.organization_id,
-                    }) {
+                    if let Err(error) = event_sender.try_send(AuthEvent::SsoRequired) {
                         log::warn!(
                             "Failed to enqueue SsoRequired event from eventsource: {error}"
                         );

@@ -1507,9 +1507,9 @@ impl ServerApiProvider {
                             auth_manager.set_needs_reauth(true, ctx);
                         });
                     }
-                    AuthEvent::SsoRequired { organization_id } => {
+                    AuthEvent::SsoRequired => {
                         AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
-                            auth_manager.set_sso_required(organization_id, ctx);
+                            auth_manager.set_sso_required(true, ctx);
                         });
                     }
                     AuthEvent::IapChallengeReceived => {

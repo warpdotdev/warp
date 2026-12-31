@@ -313,15 +313,11 @@ impl AuthClient for AuthClientImpl {
             .await
         {
             Ok(response) => response,
-            Err(warp_graphql::client::GraphQLError::SsoRequired { organization_id }) => {
+            Err(warp_graphql::client::GraphQLError::SsoRequired) => {
                 if self.base_client.is_auth_refresh_allowed() {
-                    let _ = self.base_client.send_auth_event(AuthEvent::SsoRequired {
-                        organization_id: organization_id.clone(),
-                    });
+                    let _ = self.base_client.send_auth_event(AuthEvent::SsoRequired);
                 }
-                return Err(
-                    warp_graphql::client::GraphQLError::SsoRequired { organization_id }.into(),
-                );
+                return Err(warp_graphql::client::GraphQLError::SsoRequired.into());
             }
             Err(err) => return Err(err.into()),
         }

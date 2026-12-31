@@ -55,7 +55,7 @@ pub enum GraphQLError {
     AnonymousSessionRejected,
     /// The server rejected a non-SSO session because the organization enforces SSO.
     #[error("organization requires SSO sign-in")]
-    SsoRequired { organization_id: Option<String> },
+    SsoRequired,
     #[error("received non-OK response code {status}")]
     HttpError { status: StatusCode, body: String },
     #[error("Failed to deserialize GraphQL response: {0:?}")]
@@ -69,7 +69,7 @@ impl ErrorExt for GraphQLError {
             GraphQLError::StagingAccessBlocked
             | GraphQLError::IapChallengeBlocked
             | GraphQLError::AnonymousSessionRejected
-            | GraphQLError::SsoRequired { .. } => false,
+            | GraphQLError::SsoRequired => false,
             GraphQLError::HttpError { status, .. } => {
                 !matches!(status.as_u16(), 408 | 429 | 500..=599)
             }
@@ -184,12 +184,8 @@ where
             if is_anonymous_session_rejection(status_code, response.headers()) {
                 return Err(GraphQLError::AnonymousSessionRejected);
             }
-            if let Some(sso_required) =
-                http_client::sso::parse_sso_required_response(status_code, response.headers())
-            {
-                return Err(GraphQLError::SsoRequired {
-                    organization_id: sso_required.organization_id,
-                });
+            if http_client::sso::is_sso_required_response(status_code, response.headers()) {
+                return Err(GraphQLError::SsoRequired);
             }
             if status_code == StatusCode::FORBIDDEN && ChannelState::uses_staging_server() {
                 // Both our server and Cloud Armor can send back HTTP 403 errors.

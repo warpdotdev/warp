@@ -427,7 +427,7 @@ impl AuthManager {
                 self.complete_authentication(user.clone(), credentials, ctx);
 
                 self.set_needs_reauth(false, ctx);
-                self.clear_sso_required();
+                self.set_sso_required(false, ctx);
 
                 // Must be called on the main thread.
                 #[cfg(feature = "crash_reporting")]
@@ -655,7 +655,7 @@ impl AuthManager {
         // completed before this logout, so it can't be replayed against the next session
         // in the same process.
         self.pending_auth_state = None;
-        self.clear_sso_required();
+        self.set_sso_required(false, ctx);
         self.set_and_persist(None, None, ctx);
     }
 
@@ -669,18 +669,11 @@ impl AuthManager {
         }
     }
 
-    /// Records that the server rejected the current session with 401 `X-Warp-SSO-Required`.
-    /// Emits [`AuthManagerEvent::SsoRequired`] only on the first transition so concurrent 401s
-    /// do not spam UI prompts.
-    pub fn set_sso_required(&self, organization_id: Option<String>, ctx: &mut ModelContext<Self>) {
-        if self.auth_state.set_sso_required(organization_id) {
+    /// Sets whether the server rejected the current session with 401 `X-Warp-SSO-Required`.
+    pub fn set_sso_required(&self, sso_required: bool, ctx: &mut ModelContext<Self>) {
+        if self.auth_state.set_sso_required(sso_required) {
             ctx.emit(AuthManagerEvent::SsoRequired);
         }
-    }
-
-    /// Clears any active SSO-required state.
-    pub fn clear_sso_required(&self) {
-        self.auth_state.clear_sso_required();
     }
 
     pub fn create_anonymous_user(

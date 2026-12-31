@@ -398,9 +398,8 @@ fn test_sso_required_deduplicates_events_and_clears_on_logout() {
         });
 
         auth_manager_handle.update(&mut app, |auth_manager, ctx| {
-            auth_manager.set_sso_required(Some("org_01ABC".to_string()), ctx);
-            auth_manager.set_sso_required(Some("org_01ABC".to_string()), ctx);
-            auth_manager.set_sso_required(Some("org_01OTHER".to_string()), ctx);
+            auth_manager.set_sso_required(true, ctx);
+            auth_manager.set_sso_required(true, ctx);
         });
 
         assert_eq!(sso_event_count.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -426,16 +425,11 @@ fn test_sso_required_deduplicates_events_and_clears_on_logout() {
             assert!(auth_manager.pending_auth_state.is_none());
         });
         app.update(|ctx| {
-            assert!(
-                AuthStateProvider::as_ref(ctx)
-                    .get()
-                    .sso_required()
-                    .is_none()
-            );
+            assert!(!AuthStateProvider::as_ref(ctx).get().sso_required());
         });
 
         auth_manager_handle.update(&mut app, |auth_manager, ctx| {
-            auth_manager.set_sso_required(None, ctx);
+            auth_manager.set_sso_required(true, ctx);
         });
         assert_eq!(sso_event_count.load(std::sync::atomic::Ordering::SeqCst), 2);
     });

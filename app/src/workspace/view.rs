@@ -22502,7 +22502,7 @@ impl Workspace {
     }
 
     fn render_sso_required_banner_element(&self) -> Option<WorkspaceBannerFields> {
-        if self.sso_required_banner_dismissed || self.auth_state.sso_required().is_none() {
+        if self.sso_required_banner_dismissed || !self.auth_state.sso_required() {
             return None;
         }
 
