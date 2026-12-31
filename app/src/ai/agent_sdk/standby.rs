@@ -105,9 +105,25 @@ async fn prepare_and_wait(
         })
         .await?;
 
-    let config = api
+    let mut config = api
         .fetch_configuration(&sandbox_id, supports_deferred_repositories)
         .await?;
+    let mut standby_proxy_handle = None;
+    if config.credential_proxy_required {
+        let server_root_url = crate::ChannelState::server_root_url().to_string();
+        let standby_api_key = std::env::var("WARP_API_KEY")
+            .context("WARP_API_KEY is required for standby credential proxy bootstrap")?;
+        let (proxy_env, handle) =
+            super::driver::standby_credential_proxy::bootstrap_credential_proxy(
+                &server_root_url,
+                &standby_api_key,
+                true,
+            )
+            .await
+            .context("Failed to bootstrap standby credential proxy")?;
+        config.environment_variables.extend(proxy_env);
+        standby_proxy_handle = Some(handle);
+    }
     anyhow::ensure!(
         config.sandbox_id == sandbox_id,
         "Standby configuration sandbox ID does not match"
@@ -194,9 +210,15 @@ async fn prepare_and_wait(
         },
         |driver_spawner, assignment| {
             *assigned_driver.lock().unwrap() = Some(driver_spawner.clone());
-            graduate_sandbox(driver_spawner, assignment, supports_deferred_repositories).boxed()
+            graduate_sandbox(
+                driver_spawner,
+                assignment,
+                supports_deferred_repositories,
+                standby_proxy_handle,
+            )
+            .boxed()
         },
-        |(spawner, task, credentials)| {
+        |(spawner, task, credentials, _proxy_handle)| {
             async move {
                 let result = AgentDriver::run_prewarmed_assignment(&spawner, task).await;
                 drop(credentials);
@@ -622,6 +644,7 @@ struct Assignment {
     runtime_env: HashMap<String, String>,
     api_key: String,
     expires_at: DateTime<Utc>,
+    credential_proxy_required: bool,
 }
 
 /// Waits until both preparation and the assignment are in hand. Returns `None` when the server
@@ -653,6 +676,7 @@ async fn wait_for_assignment<P>(
                     runtime_env,
                     api_key,
                     expires_at,
+                    credential_proxy_required,
                 } => {
                     if let Some(held) = &held {
                         anyhow::ensure!(
@@ -674,6 +698,7 @@ async fn wait_for_assignment<P>(
                         runtime_env,
                         api_key,
                         expires_at,
+                        credential_proxy_required,
                     });
                 }
                 PrewarmedSandboxControlEvent::Retired { .. } => return Ok(None),
@@ -821,9 +846,35 @@ async fn run_lifecycle<'a, P, R>(
 
 async fn graduate_sandbox(
     driver_spawner: ModelSpawner<AgentDriver>,
-    assignment: Assignment,
+    mut assignment: Assignment,
     supports_deferred_repositories: bool,
-) -> anyhow::Result<(ModelSpawner<AgentDriver>, Task, CredentialStoreGuard)> {
+    mut standby_proxy_handle: Option<super::driver::standby_credential_proxy::StandbyProxyHandle>,
+) -> anyhow::Result<(
+    ModelSpawner<AgentDriver>,
+    Task,
+    CredentialStoreGuard,
+    Option<super::driver::standby_credential_proxy::StandbyProxyHandle>,
+)> {
+    if let Some(mut handle) = standby_proxy_handle.take() {
+        handle.teardown();
+    }
+    super::driver::standby_credential_proxy::clear_credential_proxy_env(
+        &mut assignment.runtime_env,
+    );
+    let mut execution_proxy_handle = None;
+    if assignment.credential_proxy_required {
+        let server_root_url = crate::ChannelState::server_root_url().to_string();
+        let (proxy_env, handle) =
+            super::driver::standby_credential_proxy::bootstrap_credential_proxy(
+                &server_root_url,
+                &assignment.api_key,
+                false,
+            )
+            .await
+            .context("Failed to bootstrap execution credential proxy")?;
+        assignment.runtime_env.extend(proxy_env);
+        execution_proxy_handle = Some(handle);
+    }
     let credentials = CredentialStoreGuard::new(ManagedStoreOwner::Task(
         assignment.execution_config.task_id.inner().to_owned(),
     ));
@@ -837,7 +888,7 @@ async fn graduate_sandbox(
     )
     .await
     .context("Failed to prepare pre-warmed sandbox assignment")?;
-    Ok((driver_spawner, task, credentials))
+    Ok((driver_spawner, task, credentials, execution_proxy_handle))
 }
 
 /// How long to wait before exiting, given a deadline. Saturates at zero so an already-expired

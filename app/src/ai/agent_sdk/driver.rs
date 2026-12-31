@@ -136,6 +136,7 @@ mod prewarmed;
 mod restored_children;
 mod setup_vars;
 mod skill_references;
+pub(crate) mod standby_credential_proxy;
 pub(crate) use skill_references::ImportedSkillReference;
 mod snapshot;
 #[cfg(not(target_family = "wasm"))]

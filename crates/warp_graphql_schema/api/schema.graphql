@@ -2972,6 +2972,7 @@ input PrewarmedSandboxConfigInput {
   sandboxId: ID!
   supportsAgentHooks: Boolean
   supportsAssignmentCommands: Boolean
+  supportsCredentialProxy: Boolean
   supportsDeferredAgentHooks: Boolean
   supportsDeferredRepositories: Boolean
 }
@@ -2988,6 +2989,7 @@ type PrewarmedSandboxConfiguration {
   fingerprint: String!
   gitCredentials: [TaskGitCredential!]!
   githubCredentialMode: GitHubCredentialMode!
+  credentialProxyRequired: Boolean!
   managedSecrets: [TaskSecretEntry!]!
   sandboxId: ID!
   spec: PrewarmedSandboxSpec!

@@ -260,6 +260,7 @@ impl PrewarmedSandboxClient for RenewalClient {
                 generation: "renewed".into(),
                 github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
                 git_credentials: credentials,
+                credential_proxy_required: false,
                 expires_at: Utc::now() + TimeDelta::hours(3),
                 environment_variables: HashMap::new(),
                 managed_secrets: HashMap::new(),
