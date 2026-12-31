@@ -23,7 +23,7 @@ use tantivy::schema::{
     TextFieldIndexing,
 };
 use tantivy::snippet::SnippetGenerator;
-use tantivy::tokenizer::{Token, TokenStream, Tokenizer};
+use tantivy::tokenizer::{LowerCaser, TextAnalyzer, Token, TokenStream, Tokenizer};
 use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, TantivyDocument, Term};
 use warp_errors::report_error;
 use warpui_core::r#async::executor::Background;
@@ -265,7 +265,9 @@ impl SearcherReaderWrapper {
         search_term: &str,
         include_search_fields: bool,
     ) -> anyhow::Result<Vec<FullTextSearchMatchUntyped>> {
-        // Split the search term into words.
+        // Match the tokenizer's lowercasing so terms indexed from original-case text and
+        // terms built from the query use the same representation.
+        let search_term: String = search_term.chars().flat_map(char::to_lowercase).collect();
         let words: Vec<&str> = search_term.split_whitespace().collect();
 
         // Return empty results if there are no words.
@@ -364,7 +366,7 @@ impl SearcherReaderWrapper {
 
                     // The snippet might not start from the beginning of the field value. The exclusion condition is set to always false
                     // since we always want to highlight the first match.
-                    let mut matched_indices = if let Some(snippet_start_offset) =
+                    let mut matched_indices = if let Some((snippet_start_offset, _)) =
                         prefix_start_index(&field_value, snippet.fragment(), |_| false)
                     {
                         let start_offset = snippet_start_offset.as_usize();
@@ -379,13 +381,13 @@ impl SearcherReaderWrapper {
 
                     // TODO: Tantivy does not support snippets for regex queries. As a workaround for now, we'll highlight the prefix manually
                     // See https://github.com/quickwit-oss/tantivy/issues/672
-                    if let Some(prefix_start_offset) =
+                    if let Some((prefix_start_offset, matched_len)) =
                         prefix_start_index(&field_value, last_word, |idx| {
                             matched_indices.contains(&idx)
                         })
                     {
                         let start_offset = prefix_start_offset.as_usize();
-                        matched_indices.extend(start_offset..start_offset + last_word.len());
+                        matched_indices.extend(start_offset..start_offset + matched_len);
                     }
 
                     if include_search_fields {
@@ -688,9 +690,12 @@ impl<C: SearchSchemaConfig> SimpleFullTextSearcher<C> {
         }
 
         let search_index = Arc::new(Index::create_in_ram(schema_builder.build()));
-        search_index
-            .tokenizers()
-            .register("custom", CustomTokenizer::default());
+        search_index.tokenizers().register(
+            "custom",
+            TextAnalyzer::builder(CustomTokenizer::default())
+                .filter(LowerCaser)
+                .build(),
+        );
 
         let reader = Arc::new(RwLock::new(SearcherReaderWrapper::new(
             search_index,
@@ -959,12 +964,12 @@ impl TokenStream for CustomTokenStream<'_> {
 }
 
 /// This is a "fast" search function, since the fragments will only be split between tokens.
-/// This function searches for a possible starting byte index of a prefix in the text.
+/// Returns the start byte offset and the matched byte length in the original text.
 fn prefix_start_index(
     text: &str,
     prefix: &str,
     exclusion_condition: impl Fn(usize) -> bool,
-) -> Option<ByteOffset> {
+) -> Option<(ByteOffset, usize)> {
     let mut current_word_start_idx = 0;
     for (byte_idx, c) in text.char_indices() {
         if !c.is_alphanumeric() {
@@ -972,8 +977,10 @@ fn prefix_start_index(
             // We do not want to count for certain indices - for example, when this function is used to compute
             // the highlight of prefix queries, we want to ignore the indices that are already matched by the term search
             // (i.e. if the term search already highlighted "hello", we don't want to try to match the prefix "hel" of the same word again)
-            if suffix.starts_with(prefix) && !exclusion_condition(current_word_start_idx) {
-                return Some(current_word_start_idx.into());
+            if let Some(matched_len) = lowercase_prefix_match_len(suffix, prefix)
+                && !exclusion_condition(current_word_start_idx)
+            {
+                return Some((current_word_start_idx.into(), matched_len));
             }
             // Start of the next word
             current_word_start_idx = byte_idx + c.len_utf8();
@@ -983,8 +990,37 @@ fn prefix_start_index(
     // For example, if the text is "hello world" and the prefix is "wor", we need to check "world".
     if current_word_start_idx < text.len() {
         let suffix = &text[current_word_start_idx..];
-        if suffix.starts_with(prefix) && !exclusion_condition(current_word_start_idx) {
-            return Some(current_word_start_idx.into());
+        if let Some(matched_len) = lowercase_prefix_match_len(suffix, prefix)
+            && !exclusion_condition(current_word_start_idx)
+        {
+            return Some((current_word_start_idx.into(), matched_len));
+        }
+    }
+    None
+}
+
+/// Lowercases per character like tantivy's `LowerCaser`, so query terms and highlights agree.
+fn lowercase_prefix_match_len(text: &str, prefix: &str) -> Option<usize> {
+    let expected: Vec<char> = prefix.chars().flat_map(char::to_lowercase).collect();
+    if expected.is_empty() {
+        return Some(0);
+    }
+
+    let mut matched = 0;
+    let mut matched_bytes = 0;
+    for ch in text.chars() {
+        for lower in ch.to_lowercase() {
+            if matched == expected.len() {
+                break;
+            }
+            if lower != expected[matched] {
+                return None;
+            }
+            matched += 1;
+        }
+        matched_bytes += ch.len_utf8();
+        if matched == expected.len() {
+            return Some(matched_bytes);
         }
     }
     None
