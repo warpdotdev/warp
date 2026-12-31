@@ -187,12 +187,14 @@ pub enum PaneMode {
     Cloud,
 }
 
+/// A pane layout template parameterized over its working-directory representation.
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(untagged, rename_all = "lowercase")]
-pub enum PaneTemplateType {
+#[serde(bound(deserialize = "Cwd: From<PathBuf>"))]
+pub enum PaneTemplateType<Cwd = PathBuf> {
     PaneTemplate {
         #[serde(deserialize_with = "deserialize_path")]
-        cwd: PathBuf,
+        cwd: Cwd,
         #[serde(skip_serializing_if = "Vec::is_empty", default)]
         commands: Vec<CommandTemplate>,
         #[serde(skip_serializing_if = "is_falsey", default)]
@@ -206,7 +208,7 @@ pub enum PaneTemplateType {
     },
     PaneBranchTemplate {
         split_direction: SplitDirection,
-        panes: Vec<PaneTemplateType>,
+        panes: Vec<PaneTemplateType<Cwd>>,
     },
 }
 
@@ -267,12 +269,13 @@ impl TryFrom<PaneNodeSnapshot> for PaneTemplateType {
 
 /// Deserializes a string that semantically represents a path, expanding ~ as
 /// needed.
-fn deserialize_path<'de, D>(deserializer: D) -> Result<PathBuf, D::Error>
+fn deserialize_path<'de, D, Cwd>(deserializer: D) -> Result<Cwd, D::Error>
 where
     D: Deserializer<'de>,
+    Cwd: From<PathBuf>,
 {
     let raw_path = String::deserialize(deserializer)?;
-    Ok(PathBuf::from(shellexpand::tilde(&raw_path).into_owned()))
+    Ok(PathBuf::from(shellexpand::tilde(&raw_path).into_owned()).into())
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
