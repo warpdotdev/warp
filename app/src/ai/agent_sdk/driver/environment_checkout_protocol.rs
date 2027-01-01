@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
 
 pub(super) const MAX_CHECKOUT_REQUESTS: usize = 128;
+pub(super) const MAX_SPARSE_PATHS: usize = 256;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +55,10 @@ pub struct CheckoutRequest {
     pub reuse_objects_from: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub anonymous_public: bool,
+    /// Optional repository-relative directory prefixes to materialize via cone sparse-checkout
+    /// in a legacy checkout. Empty means a full working-tree checkout.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sparse_paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +145,20 @@ impl fmt::Display for CloneFailureIdentityDiagnostics {
 pub(super) fn parse_resolved_head_sha(line: &str) -> Option<String> {
     let sha = line.trim();
     is_valid_git_object_id(sha).then(|| sha.to_owned())
+}
+
+pub(super) fn is_valid_sparse_path(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 1024
+        && !value.starts_with(['-', '/'])
+        && !value.ends_with("/")
+        && !value
+            .chars()
+            .any(|character| character.is_control() || character == '\\')
+        && value
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
+        && value.split('/').next() != Some(".git")
 }
 
 pub(super) fn is_valid_git_object_id(value: &str) -> bool {
@@ -301,6 +320,16 @@ impl CheckoutRequest {
             !path.is_absolute() || self.fetch_branch_only || self.expected_sha.is_some()
         }) {
             return Err("invalid checkout object reuse request");
+        }
+        if !self.sparse_paths.is_empty()
+            && (self.fetch_branch_only
+                || self.sparse_paths.len() > MAX_SPARSE_PATHS
+                || !self
+                    .sparse_paths
+                    .iter()
+                    .all(|path| is_valid_sparse_path(path)))
+        {
+            return Err("invalid sparse checkout path");
         }
         if let Some(expected) = &self.expected_sha {
             if !is_valid_git_object_id(expected) || self.head.is_none() {
