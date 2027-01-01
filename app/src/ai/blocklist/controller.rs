@@ -2816,9 +2816,9 @@ impl BlocklistAIController {
             return true;
         }
         if trigger.requires_pending_events() {
-            let has_pending_events = OrchestrationEventService::handle(ctx)
-                .update(ctx, |svc, _| svc.has_pending_events(conversation_id));
-            if !has_pending_events {
+            let has_wakeable_events =
+                OrchestrationEventService::as_ref(ctx).has_wakeable_pending_events(conversation_id);
+            if !has_wakeable_events {
                 return false;
             }
         }
@@ -2981,7 +2981,9 @@ impl BlocklistAIController {
         conversation_id: AIConversationId,
         ctx: &mut ModelContext<Self>,
     ) {
-        if !self.conversation_ready_for_pending_events(conversation_id, ctx) {
+        if !self.conversation_ready_for_pending_events(conversation_id, ctx)
+            || !OrchestrationEventService::as_ref(ctx).has_wakeable_pending_events(conversation_id)
+        {
             return;
         }
 
@@ -3056,7 +3058,9 @@ impl BlocklistAIController {
         conversation_id: AIConversationId,
         ctx: &mut ModelContext<Self>,
     ) {
-        if !self.conversation_ready_for_pending_events(conversation_id, ctx) {
+        if !self.conversation_ready_for_pending_events(conversation_id, ctx)
+            || !OrchestrationEventService::as_ref(ctx).has_wakeable_pending_events(conversation_id)
+        {
             return;
         }
 
