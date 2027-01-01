@@ -1,9 +1,12 @@
 #![allow(deprecated)]
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use warp_multi_agent_api as api;
 
 use super::*;
+use crate::ai::agent::conversation::AIConversation;
 // Helper for constructing lifecycle pending events with minimal boilerplate.
 // Tests use this to focus on queue/coalescing behavior rather than payload setup.
 
@@ -416,4 +419,127 @@ fn test_has_pending_events_tracks_any_event_kind() {
     assert!(service.has_pending_events(conversation_id));
     service.pending_events.remove(&conversation_id);
     assert!(!service.has_pending_events(conversation_id));
+}
+
+#[test]
+fn test_has_wakeable_pending_events_excludes_in_progress_only_queue() {
+    let conversation_id = ai_types::AIConversationId::new();
+    let mut service = OrchestrationEventService::new_without_subscriptions();
+    assert!(!service.has_wakeable_pending_events(conversation_id));
+
+    service.pending_events.insert(
+        conversation_id,
+        vec![lifecycle_pending_event(
+            "lifecycle-in-progress",
+            "child-a",
+            api::LifecycleEventType::InProgress,
+            0,
+        )],
+    );
+    assert!(service.has_pending_events(conversation_id));
+    assert!(!service.has_wakeable_pending_events(conversation_id));
+
+    for event_type in [
+        api::LifecycleEventType::Succeeded,
+        api::LifecycleEventType::Failed,
+        api::LifecycleEventType::Errored,
+        api::LifecycleEventType::Blocked,
+        api::LifecycleEventType::Cancelled,
+        api::LifecycleEventType::Waiting,
+    ] {
+        service.pending_events.insert(
+            conversation_id,
+            vec![lifecycle_pending_event(
+                "lifecycle-actionable",
+                "child-a",
+                event_type,
+                0,
+            )],
+        );
+        assert!(
+            service.has_wakeable_pending_events(conversation_id),
+            "{event_type:?} must be wakeable"
+        );
+    }
+
+    service.pending_events.insert(
+        conversation_id,
+        vec![
+            lifecycle_pending_event(
+                "lifecycle-in-progress",
+                "child-a",
+                api::LifecycleEventType::InProgress,
+                0,
+            ),
+            message_pending_event("msg-1"),
+        ],
+    );
+    assert!(service.has_wakeable_pending_events(conversation_id));
+}
+
+#[test]
+fn test_in_progress_lifecycle_event_does_not_emit_events_ready() {
+    warpui::App::test((), |mut app| async move {
+        let history_model =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let service = app.add_singleton_model(OrchestrationEventService::new);
+        let conversation = AIConversation::new(false, false);
+        let conversation_id = conversation.id();
+        let terminal_view_id = warpui::EntityId::new();
+        history_model.update(&mut app, |model, ctx| {
+            model.restore_conversations(terminal_view_id, vec![conversation], ctx);
+        });
+
+        let ready_count = Arc::new(AtomicUsize::new(0));
+        let ready_count_clone = ready_count.clone();
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&service, move |_, event, _| {
+                if let OrchestrationEventServiceEvent::EventsReady {
+                    conversation_id: id,
+                } = event
+                    && *id == conversation_id
+                {
+                    ready_count_clone.fetch_add(1, Ordering::SeqCst);
+                }
+            })
+        });
+
+        service.update(&mut app, |svc, ctx| {
+            svc.enqueue_event_batch(
+                conversation_id,
+                vec![lifecycle_pending_event(
+                    "child-in-progress",
+                    "child-a",
+                    api::LifecycleEventType::InProgress,
+                    0,
+                )],
+                ctx,
+            );
+        });
+        assert_eq!(ready_count.load(Ordering::SeqCst), 0);
+
+        history_model.update(&mut app, |model, ctx| {
+            model.update_conversation_status(
+                terminal_view_id,
+                conversation_id,
+                ConversationStatus::WaitingForEvents,
+                ctx,
+            );
+        });
+        assert_eq!(ready_count.load(Ordering::SeqCst), 0);
+
+        service.update(&mut app, |svc, ctx| {
+            svc.enqueue_event_batch(
+                conversation_id,
+                vec![lifecycle_pending_event(
+                    "child-succeeded",
+                    "child-a",
+                    api::LifecycleEventType::Succeeded,
+                    0,
+                )],
+                ctx,
+            );
+        });
+        assert_eq!(ready_count.load(Ordering::SeqCst), 1);
+    });
 }

@@ -240,21 +240,17 @@ impl OrchestrationEventService {
 
         self.conversation_statuses
             .insert(conversation_id, current_status.clone());
-        let has_pending = self
-            .pending_events
-            .get(&conversation_id)
-            .is_some_and(|events| !events.is_empty());
         // Re-fire EventsReady whenever the conversation reaches a status
         // that `conversation_ready_for_pending_events` would accept, so
-        // events queued while the stream was in flight drain as soon as
-        // the stream finishes — either to `Success` or to
+        // actionable events queued while the stream was in flight drain as
+        // soon as the stream finishes — either to `Success` or to
         // `WaitingForEvents` via a `wait_for_events` yield.
         if !is_restored
             && matches!(
                 &current_status,
                 ConversationStatus::Success | ConversationStatus::WaitingForEvents
             )
-            && has_pending
+            && self.has_wakeable_pending_events(conversation_id)
         {
             ctx.emit(OrchestrationEventServiceEvent::EventsReady { conversation_id });
         }
@@ -306,14 +302,25 @@ impl OrchestrationEventService {
                     .push(event);
             }
         }
-        ctx.emit(OrchestrationEventServiceEvent::EventsReady { conversation_id });
+        if self.has_wakeable_pending_events(conversation_id) {
+            ctx.emit(OrchestrationEventServiceEvent::EventsReady { conversation_id });
+        }
     }
 
-    #[cfg(any(test, not(target_family = "wasm")))]
+    #[cfg(test)]
     pub fn has_pending_events(&self, conversation_id: AIConversationId) -> bool {
         self.pending_events
             .get(&conversation_id)
             .is_some_and(|events| !events.is_empty())
+    }
+
+    /// Returns whether any queued event warrants waking an idle or `WaitingForEvents` conversation.
+    /// Child `InProgress` transitions remain queued to piggyback on the next real request without
+    /// cancelling an active `wait_for_events` yield on their own.
+    pub fn has_wakeable_pending_events(&self, conversation_id: AIConversationId) -> bool {
+        self.pending_events
+            .get(&conversation_id)
+            .is_some_and(|events| events.iter().any(is_wakeable_pending_event))
     }
 
     /// Drain and return all pending events for a conversation.
@@ -424,7 +431,9 @@ impl OrchestrationEventService {
             combined.append(queue);
             *queue = combined;
 
-            ctx.emit(OrchestrationEventServiceEvent::EventsReady { conversation_id });
+            if self.has_wakeable_pending_events(conversation_id) {
+                ctx.emit(OrchestrationEventServiceEvent::EventsReady { conversation_id });
+            }
         }
     }
 
@@ -674,6 +683,29 @@ pub(super) fn lifecycle_event_type_from_proto(
             api::LifecycleEventType::Errored
         }
         None => api::LifecycleEventType::Unspecified,
+    }
+}
+
+#[allow(deprecated)]
+fn is_wakeable_pending_event(event: &PendingEvent) -> bool {
+    let PendingEventDetail::Lifecycle { event: agent_event } = &event.detail else {
+        return true;
+    };
+    let Some(api::agent_event::Event::LifecycleEvent(lifecycle_event)) = &agent_event.event else {
+        return true;
+    };
+    match lifecycle_event_type_from_proto(lifecycle_event) {
+        api::LifecycleEventType::InProgress
+        | api::LifecycleEventType::Started
+        | api::LifecycleEventType::Restarted => false,
+        api::LifecycleEventType::Succeeded
+        | api::LifecycleEventType::Idle
+        | api::LifecycleEventType::Failed
+        | api::LifecycleEventType::Errored
+        | api::LifecycleEventType::Blocked
+        | api::LifecycleEventType::Cancelled
+        | api::LifecycleEventType::Waiting
+        | api::LifecycleEventType::Unspecified => true,
     }
 }
 

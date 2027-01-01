@@ -14,13 +14,14 @@ use chrono::Utc;
 use futures::channel::oneshot;
 use futures::executor::block_on;
 use futures::future::{Either, pending, ready, select};
+use multi_agent_api::request::input::UserQuery as ApiUserQuery;
+use multi_agent_api::response_event::{StreamFinished, stream_finished};
+use multi_agent_api::user_query_origin::Variant as UserQueryOriginVariant;
+use multi_agent_api::{AgentType, ResponseEvent, UserQueryOrigin, response_event};
 use serde_json::json;
 use uuid::Uuid;
 use warp_core::command::ExitCode;
-use warp_multi_agent_api::request::input::UserQuery as ApiUserQuery;
-use warp_multi_agent_api::response_event::{StreamFinished, stream_finished};
-use warp_multi_agent_api::user_query_origin::Variant as UserQueryOriginVariant;
-use warp_multi_agent_api::{AgentType, ResponseEvent, UserQueryOrigin, response_event};
+use warp_multi_agent_api as multi_agent_api;
 use warp_terminal::model::BlockId;
 use warpui::r#async::Timer;
 use warpui::{App, AppContext, ModelContext, ModelHandle};
@@ -1168,9 +1169,9 @@ fn prepared_file_prompt_steers_without_interrupting_or_redownloading() {
         let terminal = add_window_with_terminal(&mut app, None);
         let controller = terminal.read(&app, |terminal, _| terminal.ai_controller().clone());
         let participant = ParticipantId::new();
-        let base = BaseUserQuery::from_proto(warp_multi_agent_api::request::input::UserQuery {
+        let base = BaseUserQuery::from_proto(multi_agent_api::request::input::UserQuery {
             query: "server followup".into(),
-            origin: Some(warp_multi_agent_api::UserQueryOrigin::default()),
+            origin: Some(multi_agent_api::UserQueryOrigin::default()),
             ..Default::default()
         });
         let (id, query_id, streams) = controller.update(&mut app, |controller, ctx| {
@@ -1460,11 +1461,11 @@ const WAKE_PROMPT: &str = "You have received new agent messages. Read all unread
 
 /// A base whose origin is the server's agent-message wake.
 fn agent_message_wake_base() -> BaseUserQuery {
-    BaseUserQuery::from_proto(warp_multi_agent_api::request::input::UserQuery {
-        origin: Some(warp_multi_agent_api::UserQueryOrigin {
+    BaseUserQuery::from_proto(multi_agent_api::request::input::UserQuery {
+        origin: Some(multi_agent_api::UserQueryOrigin {
             variant: Some(
-                warp_multi_agent_api::user_query_origin::Variant::AgentMessageWake(
-                    warp_multi_agent_api::user_query_origin::AgentMessageWake { message_count: 1 },
+                multi_agent_api::user_query_origin::Variant::AgentMessageWake(
+                    multi_agent_api::user_query_origin::AgentMessageWake { message_count: 1 },
                 ),
             ),
         }),
@@ -1787,7 +1788,7 @@ fn wake_text_without_the_wake_origin_stays_a_user_query() {
     for base in [
         None,
         Some(BaseUserQuery::from_proto(
-            warp_multi_agent_api::request::input::UserQuery {
+            multi_agent_api::request::input::UserQuery {
                 origin: Some(warp_client_origin()),
                 ..Default::default()
             },
@@ -2844,6 +2845,81 @@ fn unbind_native_prompt_conversation_drops_any_prompts_still_queued() {
                     0
                 );
             });
+        });
+    });
+}
+
+#[test]
+fn in_progress_child_lifecycle_event_does_not_wake_waiting_conversation() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let _agent_view = FeatureFlag::AgentView.override_enabled(true);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let controller = terminal.read(&app, |terminal, _| terminal.ai_controller().clone());
+        let id = controller.update(&mut app, |controller, ctx| {
+            let id = BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+                history.start_new_conversation(terminal.id(), false, false, false, ctx)
+            });
+            controller.send_user_query_in_conversation("initial".into(), id, None, ctx);
+            for stream in controller
+                .in_flight_response_streams
+                .stream_ids_for_conversation(id, ctx)
+            {
+                controller
+                    .in_flight_response_streams
+                    .cleanup_stream(&stream);
+            }
+            BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, _| {
+                history
+                    .conversation_mut(&id)
+                    .unwrap()
+                    .set_status_for_test(ConversationStatus::WaitingForEvents);
+            });
+            id
+        });
+        let settled_exchanges = BlocklistAIHistoryModel::handle(&app).read(&app, |history, _| {
+            history.conversation(&id).unwrap().exchange_count()
+        });
+
+        let in_progress_event = PendingEvent {
+            event_id: "evt-child-in-progress".into(),
+            source_agent_id: "child-run".into(),
+            attempt_count: 0,
+            detail: PendingEventDetail::Lifecycle {
+                event: multi_agent_api::AgentEvent {
+                    event_id: "evt-child-in-progress".into(),
+                    event: Some(multi_agent_api::agent_event::Event::LifecycleEvent(
+                        multi_agent_api::agent_event::LifecycleEvent {
+                            sender_agent_id: "child-run".into(),
+                            detail: Some(
+                                multi_agent_api::agent_event::lifecycle_event::Detail::InProgress(
+                                    (),
+                                ),
+                            ),
+                        },
+                    )),
+                    ..Default::default()
+                },
+            },
+        };
+
+        OrchestrationEventService::handle(&app).update(&mut app, |service, ctx| {
+            service.enqueue_event_batch(id, vec![in_progress_event], ctx);
+        });
+        controller.update(&mut app, |controller, ctx| {
+            controller.handle_pending_events_ready(id, ctx);
+            controller.inject_pending_events_for_request(id, ctx);
+            assert!(!controller.has_active_stream_for_conversation(id, ctx));
+        });
+
+        BlocklistAIHistoryModel::handle(&app).read(&app, |history, _| {
+            let conversation = history.conversation(&id).unwrap();
+            assert_eq!(conversation.exchange_count(), settled_exchanges);
+            assert_eq!(conversation.status(), &ConversationStatus::WaitingForEvents);
+        });
+        OrchestrationEventService::handle(&app).read(&app, |service, _| {
+            assert!(service.has_pending_events(id));
+            assert!(!service.has_wakeable_pending_events(id));
         });
     });
 }
