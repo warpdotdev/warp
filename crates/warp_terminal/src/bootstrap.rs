@@ -188,6 +188,30 @@ pub fn init_shell_script_for_shell(
     };
     script.replace(SESSION_ID_PLACEHOLDER, &session_id.as_u64().to_string())
 }
+
+/// Prepares the local macOS zsh handshake without starting utilities in the new shell.
+#[cfg(target_os = "macos")]
+pub fn init_shell_script_for_local_macos_zsh(session_id: SessionId) -> Option<String> {
+    use nix::unistd::{User, geteuid};
+
+    let user = User::from_uid(geteuid()).ok()??.name;
+    let hostname = crate::model::session::get_local_hostname().ok()?;
+    let session_id = session_id.as_u64();
+    let message = serde_json::json!({
+        "hook": "InitShell",
+        "value": {
+            "session_id": session_id,
+            "shell": "zsh",
+            "user": user,
+            "hostname": hostname,
+        },
+    });
+    let payload = hex::encode(message.to_string());
+    Some(format!(
+        r" unsetopt ZLE; WARP_SESSION_ID={session_id}; WARP_USING_WINDOWS_CON_PTY=false; builtin printf '\x1b\x50\x24\x64%s\x1b\x5c' {payload}"
+    ))
+}
+
 /// Generates a cryptographically random session ID for use as both a session
 /// identifier and an integrity token for DCS hook validation.
 pub fn generate_session_id() -> SessionId {

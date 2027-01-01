@@ -411,6 +411,29 @@ PROMPT_COMMAND=('printf "\033]0;TEST_TAB_TITLE\a"' 'echo hello')
         ))
 }
 
+pub fn test_zsh_bootstraps_with_strict_options_in_zshrc() -> Builder {
+    new_builder()
+        .set_should_run_test(|| {
+            let (starter, _) = current_shell_starter_and_version();
+            starter.shell_type() == ShellType::Zsh
+        })
+        .with_setup(|utils| {
+            write_rc_files_for_test(
+                utils.test_dir(),
+                "setopt NO_UNSET GLOB_SUBST\n",
+                [ShellRcType::Zsh],
+            );
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        // The brackets in the command must reach Warp literally, even with GLOB_SUBST enabled.
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            r#"print -r -- "$options[globsubst] $options[unset]""#.to_string(),
+            ExpectedExitStatus::Success,
+            "on off",
+        ))
+}
+
 /// Ensures that the zsh bootstrap script's precmd/preexec hooks work correctly when the user
 /// has `setopt nounset` (set -u) enabled. This option causes the shell to error when referencing
 /// unset variables, so we need to use `${VAR:-}` syntax for external environment variables.
@@ -439,6 +462,93 @@ pub fn test_zsh_bootstraps_with_nounset_option() -> Builder {
             ExpectedExitStatus::Success,
             "nounset test passed",
         ))
+}
+
+pub fn test_zsh_bootstraps_with_glob_subst() -> Builder {
+    new_builder()
+        .set_should_run_test(|| {
+            let (starter, _) = current_shell_starter_and_version();
+            starter.shell_type() == ShellType::Zsh
+        })
+        .with_setup(|utils| {
+            write_rc_files_for_test(
+                utils.test_dir(),
+                r#"setopt GLOB_SUBST
+alias warp_list='ls *.txt'
+warp_glob_probe() { print -r -- "$options[globsubst]"; }
+"#,
+                [ShellRcType::Zsh],
+            );
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(
+            TestStep::new("Preserve glob characters in zsh aliases").add_assertion(
+                |app, window_id| {
+                    single_terminal_view_for_tab(app, window_id, 0).read(app, |view, ctx| {
+                        let session = view
+                            .active_session()
+                            .as_ref(ctx)
+                            .session(ctx)
+                            .expect("zsh session should be bootstrapped");
+                        async_assert_eq!(
+                            session.aliases().get("warp_list").map(String::as_str),
+                            Some("ls *.txt")
+                        )
+                    })
+                },
+            ),
+        )
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "warp_glob_probe".to_string(),
+            ExpectedExitStatus::Success,
+            "on",
+        ))
+}
+
+pub fn test_zsh_bootstrap_preserves_shell_metadata() -> Builder {
+    new_builder()
+        .set_should_run_test(|| {
+            let (starter, _) = current_shell_starter_and_version();
+            starter.shell_type() == ShellType::Zsh
+        })
+        .with_setup(|utils| {
+            write_rc_files_for_test(
+                utils.test_dir(),
+                r#"export EDITOR=$'editor "\\경로"\t\b\r\f\nend'
+warp_fixture_function() { :; }
+"#,
+                [ShellRcType::Zsh],
+            );
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(
+            new_step_with_default_assertions("Open a new tab")
+                .with_keystrokes(&[cmd_or_ctrl_shift("t")]),
+        )
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(1))
+        .with_step(
+            TestStep::new("Check zsh shell metadata").add_assertion(|app, window_id| {
+                single_terminal_view_for_tab(app, window_id, 1).read(app, |view, ctx| {
+                    let session = view
+                        .active_session()
+                        .as_ref(ctx)
+                        .session(ctx)
+                        .expect("zsh session should be bootstrapped");
+                    let has_fixture = session.functions().contains("warp_fixture_function");
+                    let reads_stdin = session
+                        .shell()
+                        .options()
+                        .as_ref()
+                        .is_some_and(|options| options.contains("shinstdin"));
+                    async_assert_eq!(
+                        (session.editor(), has_fixture, reads_stdin),
+                        (Some("editor \"\\경로\"\t\x08\r\x0c\nend"), true, true),
+                        "zsh metadata should reflect the interactive shell"
+                    )
+                })
+            }),
+        )
 }
 
 /// Regression test for https://github.com/warpdotdev/warp/issues/7099: a `.zshrc` that enables
