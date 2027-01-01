@@ -4,6 +4,7 @@ use ::settings::{Setting as _, ToggleableSetting as _};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::elements::Element;
 #[cfg(feature = "local_fs")]
 use warpui::elements::{ChildView, Empty};
@@ -25,6 +26,8 @@ use super::{
     flags,
 };
 use crate::TelemetryEvent;
+use crate::code::diff_layout::{DiffLayout, switch_diff_layout};
+use crate::code_review::telemetry_event::DiffLayoutChangeSource;
 use crate::settings::{AppEditorSettings, CodeEditorLineNumberMode, CodeSettings};
 use crate::terminal::general_settings::GeneralSettings;
 use crate::view_components::{Dropdown, DropdownItem};
@@ -150,6 +153,7 @@ impl View for EditorAndCodeReviewPageView {
 pub enum EditorAndCodeReviewPageAction {
     ToggleCodeReviewPanel,
     ToggleShowCodeReviewDiffStats,
+    ToggleSplitDiffLayout,
     ToggleAutoOpenCodeReviewPane,
     ToggleProjectExplorer,
     ToggleGlobalSearch,
@@ -178,6 +182,15 @@ impl TypedActionView for EditorAndCodeReviewPageView {
                             .toggle_and_save_value(ctx)
                     );
                 });
+                ctx.notify();
+            }
+            EditorAndCodeReviewPageAction::ToggleSplitDiffLayout => {
+                let current = DiffLayout::effective(*CodeSettings::as_ref(ctx).diff_layout.value());
+                switch_diff_layout(
+                    current.toggled(),
+                    DiffLayoutChangeSource::CommandPalette,
+                    ctx,
+                );
                 ctx.notify();
             }
             EditorAndCodeReviewPageAction::ToggleProjectExplorer => {
@@ -311,6 +324,15 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
                 context,
                 flags::SHOW_CODE_REVIEW_DIFF_STATS_FLAG,
             ),
+            ToggleSettingActionPair::new(
+                "split diff view in code review",
+                builder(SettingsAction::EditorAndCodeReview(
+                    EditorAndCodeReviewPageAction::ToggleSplitDiffLayout,
+                )),
+                context,
+                flags::SPLIT_DIFF_LAYOUT_FLAG,
+            )
+            .with_enabled(|| FeatureFlag::SideBySideDiffLayout.is_enabled()),
             ToggleSettingActionPair::new(
                 "project explorer",
                 builder(SettingsAction::EditorAndCodeReview(
