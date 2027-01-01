@@ -11,8 +11,8 @@ use warpui_core::r#async::Timer;
 use warpui_core::{App, ModelContext};
 
 use super::{
-    Repository, RepositorySubscriber, RepositorySubscription, RepositoryWatchMode,
-    TrackedRemoteRef, merge_repository_updates,
+    BufferingRepositorySubscriber, PendingUpdate, Repository, RepositorySubscriber,
+    RepositorySubscription, RepositoryWatchMode, TrackedRemoteRef, merge_repository_updates,
 };
 use crate::repositories::stub_git_repository;
 use crate::watcher::DirectoryWatcher;
@@ -180,7 +180,8 @@ fn tracked_remote_ref_path_uses_linked_worktree_common_git_dir() {
 
 #[test]
 fn merge_repository_updates_preserves_remote_ref_updates() {
-    let mut acc = RepositoryUpdate {
+    let mut pending = PendingUpdate::default();
+    let added = RepositoryUpdate {
         added: [TargetFile::new(PathBuf::from("/repo/file.txt"), false)].into(),
         ..Default::default()
     };
@@ -189,13 +190,143 @@ fn merge_repository_updates_preserves_remote_ref_updates() {
         ..Default::default()
     };
 
-    merge_repository_updates(&mut acc, &incoming);
+    merge_repository_updates(&mut pending, &added);
+    merge_repository_updates(&mut pending, &incoming);
+    let acc = pending.update;
 
     assert!(acc.remote_ref_updated);
     assert!(
         acc.added
             .contains(&TargetFile::new(PathBuf::from("/repo/file.txt"), false))
     );
+}
+
+#[test]
+fn deleting_a_move_source_after_replacing_its_last_destination() {
+    let file = |s: &str| TargetFile::new(PathBuf::from(s), false);
+    let mut pending = PendingUpdate::default();
+    let moves = RepositoryUpdate {
+        moved: [(file("b"), file("a")), (file("c"), file("a"))].into(),
+        ..Default::default()
+    };
+    let replacement = RepositoryUpdate {
+        moved: [(file("c"), file("x"))].into(),
+        deleted: [file("a"), file("unrelated")].into(),
+        ..Default::default()
+    };
+
+    merge_repository_updates(&mut pending, &moves);
+    merge_repository_updates(&mut pending, &replacement);
+
+    assert_eq!(pending.update.deleted, [file("unrelated")].into());
+    assert_eq!(
+        pending.update.moved,
+        [(file("b"), file("a")), (file("c"), file("x"))].into()
+    );
+
+    let last_replacement = RepositoryUpdate {
+        moved: [(file("b"), file("y"))].into(),
+        deleted: [file("a")].into(),
+        ..Default::default()
+    };
+    merge_repository_updates(&mut pending, &last_replacement);
+    assert_eq!(
+        pending.update.deleted,
+        [file("a"), file("unrelated")].into()
+    );
+}
+
+#[test]
+fn overwriting_move_targets_releases_the_original_sources() {
+    let file = |s: &str| TargetFile::new(PathBuf::from(s), false);
+    let mut pending = PendingUpdate::default();
+    let moves = RepositoryUpdate {
+        moved: [(file("b"), file("a")), (file("y"), file("x"))].into(),
+        ..Default::default()
+    };
+    let chained = RepositoryUpdate {
+        moved: [(file("c"), file("b"))].into(),
+        ..Default::default()
+    };
+    let overwrite = RepositoryUpdate {
+        added: [file("y")].into(),
+        modified: [file("c")].into(),
+        deleted: [file("a"), file("b"), file("x")].into(),
+        ..Default::default()
+    };
+
+    merge_repository_updates(&mut pending, &moves);
+    merge_repository_updates(&mut pending, &chained);
+    assert_eq!(pending.update.moved.get(&file("c")), Some(&file("a")));
+
+    merge_repository_updates(&mut pending, &overwrite);
+    assert!(pending.update.moved.is_empty());
+    assert_eq!(pending.update.deleted, overwrite.deleted);
+}
+
+#[test]
+fn deleting_a_move_destination_forgets_its_source() {
+    let from = TargetFile::new(PathBuf::from("old"), false);
+    let to = TargetFile::new(PathBuf::from("new"), false);
+    let mut pending = PendingUpdate::default();
+    let incoming = RepositoryUpdate {
+        moved: [(to.clone(), from.clone())].into(),
+        deleted: [to].into(),
+        ..Default::default()
+    };
+    merge_repository_updates(&mut pending, &incoming);
+    assert!(pending.move_sources.is_empty());
+    assert!(pending.update.moved.is_empty());
+    assert_eq!(pending.update.deleted, [from].into());
+}
+
+#[test]
+fn flushing_moves_does_not_suppress_deletes_in_the_next_window() {
+    async fn next_flush(rx: &mut mpsc::UnboundedReceiver<RepositoryUpdate>) -> RepositoryUpdate {
+        futures::select! {
+            update = rx.next().fuse() => update.expect("subscriber closed"),
+            _ = futures::FutureExt::fuse(Timer::after(Duration::from_secs(5))) => panic!("missing buffered update"),
+        }
+    }
+
+    App::test((), |mut app| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let root = StandardizedPath::from_local_canonicalized(dir.path()).unwrap();
+        let repo = app
+            .add_singleton_model(DirectoryWatcher::new_for_testing)
+            .update(&mut app, |watcher, ctx| watcher.add_directory(root, ctx))
+            .unwrap();
+        let (update_tx, mut rx) = mpsc::unbounded();
+        let mut subscriber =
+            BufferingRepositorySubscriber::new(RecordingSubscriber { update_tx }, Duration::ZERO);
+        let from = TargetFile::new(dir.path().join("old"), false);
+        let to = TargetFile::new(dir.path().join("new"), false);
+        let renamed = RepositoryUpdate {
+            moved: [(to, from.clone())].into(),
+            deleted: [from.clone()].into(),
+            ..Default::default()
+        };
+        let deleted = RepositoryUpdate {
+            deleted: [from].into(),
+            ..Default::default()
+        };
+
+        repo.update(&mut app, |repo, ctx| {
+            subscriber.on_files_updated(repo, &renamed, ctx)
+        })
+        .await;
+        let first = next_flush(&mut rx).await;
+        assert_eq!(first.moved, renamed.moved);
+        assert!(first.deleted.is_empty());
+
+        repo.update(&mut app, |repo, ctx| {
+            subscriber.on_files_updated(repo, &deleted, ctx)
+        })
+        .await;
+        let second = next_flush(&mut rx).await;
+        assert!(second.moved.is_empty());
+        assert_eq!(second.deleted, deleted.deleted);
+    });
 }
 
 #[test]
