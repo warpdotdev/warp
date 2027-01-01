@@ -21,7 +21,6 @@ mod input;
 mod input_mode;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux;
-mod local_control;
 pub mod native_preference;
 mod onboarding;
 mod pane;
@@ -62,7 +61,6 @@ pub use input::*;
 pub use input_mode::*;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use linux::*;
-pub use local_control::*;
 pub use native_preference::*;
 pub(crate) use onboarding::*;
 pub use pane::*;
