@@ -4285,7 +4285,87 @@ fn echoed_messages_and_lifecycle_events_are_batch_confirmed_once_when_session_li
 #[cfg(not(target_family = "wasm"))]
 #[test]
 #[serial_test::serial]
-fn failed_batch_delivery_confirmation_retries_on_subsequent_exchange_update() {
+fn transiently_failed_delivery_confirmation_retries_without_another_update() {
+    App::test((), |mut app| async move {
+        let run_id = "550e8400-e29b-41d4-a716-446655440913";
+        let server_api = ServerApiProvider::new_for_test().get();
+        negotiate_session_lifecycle_events(&server_api, run_id, true).await;
+
+        let history_model =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let mut conversation = AIConversation::new(false, false);
+        conversation.set_run_id(run_id.to_string());
+        let exchange = exchange_echoing_messages_and_events(&["msg-retry"], &["evt-retry"]);
+        let exchange_id = exchange.id;
+        conversation.append_root_exchange_for_test(exchange);
+        let conversation_id = conversation.id();
+        history_model.update(&mut app, |model, ctx| {
+            model.restore_conversations(warpui::EntityId::new(), vec![conversation], ctx);
+        });
+
+        let (first_tx, first_rx) = async_channel::bounded::<()>(1);
+        let first_attempt = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(
+                    warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                    run_id,
+                )
+                .with_status(503)
+                .with_body_from_request(move |_| {
+                    let _ = first_tx.try_send(());
+                    Vec::new()
+                })
+                .expect(1)
+                .create()
+        };
+        let (second_tx, second_rx) = async_channel::bounded::<serde_json::Value>(1);
+        let second_attempt = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(
+                    warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                    run_id,
+                )
+                .with_status(200)
+                .with_body_from_request(move |request| {
+                    let body: serde_json::Value =
+                        serde_json::from_slice(request.body().unwrap()).unwrap();
+                    let _ = second_tx.try_send(body);
+                    Vec::new()
+                })
+                .expect(1)
+                .create()
+        };
+
+        let ai_client: Arc<dyn AIClient> = Arc::new(MockAIClient::new());
+        let streamer = app.add_singleton_model(|ctx| {
+            OrchestrationEventStreamer::new_with_clients_for_test(ai_client, server_api, ctx)
+        });
+
+        streamer.update(&mut app, |me, ctx| {
+            me.on_streaming_exchange_updated(conversation_id, exchange_id, ctx);
+        });
+        first_rx.recv().await.unwrap();
+        let retried_payload = second_rx.recv().await.unwrap();
+        assert_eq!(
+            retried_payload,
+            serde_json::json!({
+                "message_ids": ["msg-retry"],
+                "lifecycle_event_ids": ["evt-retry"]
+            })
+        );
+        first_attempt.assert();
+        second_attempt.assert();
+    });
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[serial_test::serial]
+fn permanently_failed_delivery_confirmation_retries_on_subsequent_exchange_update() {
     App::test((), |mut app| async move {
         let run_id = "550e8400-e29b-41d4-a716-446655440911";
         let server_api = ServerApiProvider::new_for_test().get();
@@ -4312,7 +4392,7 @@ fn failed_batch_delivery_confirmation_retries_on_subsequent_exchange_update() {
                     warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
                     run_id,
                 )
-                .with_status(503)
+                .with_status(400)
                 .with_body_from_request(move |_| {
                     let _ = first_tx.try_send(());
                     Vec::new()
@@ -4376,6 +4456,92 @@ fn failed_batch_delivery_confirmation_retries_on_subsequent_exchange_update() {
         );
         first_attempt.assert();
         second_attempt.assert();
+    });
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[serial_test::serial]
+fn echoed_followups_are_confirmed_once_without_session_lifecycle_events() {
+    App::test((), |mut app| async move {
+        let run_id = "550e8400-e29b-41d4-a716-446655440914";
+        let server_api = ServerApiProvider::new_for_test().get();
+        negotiate_session_lifecycle_events(&server_api, run_id, false).await;
+
+        let user_query = |id: &str, followup_id: &str| api::Message {
+            id: id.to_string(),
+            task_id: "root".to_string(),
+            message: Some(api::message::Message::UserQuery(api::message::UserQuery {
+                query: "please continue".to_string(),
+                followup_ids: vec![followup_id.to_string()],
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let history_model =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let mut conversation = AIConversation::new_restored(
+            AIConversationId::new(),
+            vec![api::Task {
+                id: "root".to_string(),
+                messages: vec![
+                    user_query("earlier", "followup-earlier"),
+                    user_query("current", "followup-current"),
+                ],
+                ..Default::default()
+            }],
+            None,
+        )
+        .unwrap();
+        conversation.set_run_id(run_id.to_string());
+        let mut exchange = exchange_echoing_messages_and_events(&[], &[]);
+        exchange.added_message_ids = [MessageId::new("current".to_string())].into();
+        let exchange_id = exchange.id;
+        conversation.append_root_exchange_for_test(exchange);
+        let conversation_id = conversation.id();
+        history_model.update(&mut app, |model, ctx| {
+            model.restore_conversations(warpui::EntityId::new(), vec![conversation], ctx);
+        });
+
+        let (ack_tx, ack_rx) = async_channel::bounded::<serde_json::Value>(2);
+        let batch_ack = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(
+                    warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                    run_id,
+                )
+                .with_status(200)
+                .with_body_from_request(move |request| {
+                    let body = serde_json::from_slice(request.body().unwrap()).unwrap();
+                    let _ = ack_tx.try_send(body);
+                    Vec::new()
+                })
+                .expect(1)
+                .create()
+        };
+
+        let ai_client: Arc<dyn AIClient> = Arc::new(MockAIClient::new());
+        let streamer = app.add_singleton_model(|ctx| {
+            OrchestrationEventStreamer::new_with_clients_for_test(ai_client, server_api, ctx)
+        });
+        streamer.update(&mut app, |me, ctx| {
+            me.on_streaming_exchange_updated(conversation_id, exchange_id, ctx);
+            me.on_streaming_exchange_updated(conversation_id, exchange_id, ctx);
+        });
+
+        assert_eq!(
+            ack_rx.recv().await.unwrap(),
+            serde_json::json!({
+                "message_ids": [],
+                "lifecycle_event_ids": [],
+                "followup_ids": ["followup-current"]
+            })
+        );
+        warpui::r#async::Timer::after(Duration::from_millis(50)).await;
+        assert!(ack_rx.is_empty());
+        batch_ack.assert();
     });
 }
 

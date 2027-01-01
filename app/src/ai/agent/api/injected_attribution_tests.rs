@@ -206,6 +206,19 @@ fn invoke_skill_query_keeps_attribution_through_send_live_echo_and_restore() {
 }
 
 #[test]
+fn a_follow_up_that_invokes_a_skill_keeps_its_id() {
+    let base = BaseUserQuery::from_proto(api::request::input::UserQuery {
+        followup_ids: vec!["followup".into()],
+        ..Default::default()
+    });
+    let query = converted_skill_query(skill_query_input(
+        &api::message::UserQuery::default(),
+        Some(base),
+    ));
+    assert_eq!(query.followup_ids, ["followup"]);
+}
+
+#[test]
 fn restored_and_live_queries_keep_their_attribution_but_recalled_text_is_fresh() {
     let query = attributed_query("external-author");
     let message = api::Message {

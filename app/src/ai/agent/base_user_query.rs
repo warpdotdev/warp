@@ -132,6 +132,17 @@ impl BaseUserQuery {
         }))
     }
 
+    /// The server's IDs for the follow-ups this query delivers.
+    pub(crate) fn followup_ids(&self) -> &[String] {
+        &self.0.followup_ids
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn with_followup_ids(mut self, followup_ids: Vec<String>) -> Self {
+        self.0.followup_ids = followup_ids;
+        self
+    }
+
     /// Whether the server issued this query as an agent-message wake.
     pub(crate) fn is_agent_message_wake(&self) -> bool {
         matches!(

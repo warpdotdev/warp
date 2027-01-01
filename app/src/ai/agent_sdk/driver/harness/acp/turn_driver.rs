@@ -372,6 +372,22 @@ impl CancelState {
     }
 }
 
+/// Who to tell once the agent accepts a prompt.
+#[derive(Default)]
+struct PromptReceipts {
+    accepted: Vec<async_channel::Sender<()>>,
+    followup_ids: Vec<String>,
+}
+
+impl PromptReceipts {
+    fn add(&mut self, prompt: &ExternalHarnessPrompt) {
+        self.accepted.extend(prompt.accepted.clone());
+        if let Some(base) = &prompt.base {
+            self.followup_ids.extend_from_slice(base.followup_ids());
+        }
+    }
+}
+
 enum PromptInput {
     Initial,
     OpeningInbox,
@@ -460,6 +476,10 @@ pub(super) struct TurnDriver {
     /// this is cleared.
     pub suppressed_startup_message: Option<String>,
     pub prompt_text: String,
+    /// Follow-ups whose text is part of `prompt_text`.
+    pub initial_followup_ids: Vec<String>,
+    /// Takes the IDs of follow-ups the agent has accepted. `None` when the run has no task.
+    pub delivered_followups: Option<async_channel::Sender<Vec<String>>>,
     pub initial_inbox_ready: Option<async_channel::Receiver<()>>,
     pub skip_initial_prompt: bool,
     /// Task attachments downloaded before the run started, sent with the initial prompt.
@@ -635,8 +655,11 @@ impl TurnDriver {
         &mut self,
         mapper: &mut AcpTurnMapper,
         input: PromptInput,
-    ) -> Result<(Vec<ContentBlock>, Vec<async_channel::Sender<()>>)> {
-        let mut accepted = Vec::new();
+    ) -> Result<(Vec<ContentBlock>, PromptReceipts)> {
+        let mut receipts = PromptReceipts::default();
+        if matches!(input, PromptInput::Initial) {
+            receipts.followup_ids = std::mem::take(&mut self.initial_followup_ids);
+        }
         let (mut content, mut interrupted) = match input {
             PromptInput::Initial => (
                 self.attachments
@@ -654,9 +677,7 @@ impl TurnDriver {
         let mut prepared = 0;
         while let Some(QueuedFollowUp { prompt, row, .. }) = self.next_batch_follow_up(prepared) {
             prepared += 1;
-            if let Some(receipt) = prompt.accepted {
-                accepted.push(receipt);
-            }
+            receipts.add(&prompt);
             if let Some(row) = row {
                 self.host.hide_queued_prompt(row).await;
             }
@@ -675,7 +696,18 @@ impl TurnDriver {
                     .await,
             );
         }
-        Ok((content, accepted))
+        Ok((content, receipts))
+    }
+
+    fn report_accepted(&self, receipts: PromptReceipts) {
+        for receipt in receipts.accepted {
+            let _ = receipt.try_send(());
+        }
+        if let Some(delivered) = &self.delivered_followups
+            && !receipts.followup_ids.is_empty()
+        {
+            let _ = delivered.try_send(receipts.followup_ids);
+        }
     }
 
     /// Runs one prompt turn to completion and finishes its last request stream.
@@ -708,7 +740,7 @@ impl TurnDriver {
                 .initial_prompt_prepared(start, !matches!(&prepared, Ok(Some(_))));
         }
         let turn_result = match prepared {
-            Ok(Some((prompt, accepted))) => self.prompt(mapper, prompt, accepted, initial).await,
+            Ok(Some((prompt, receipts))) => self.prompt(mapper, prompt, receipts, initial).await,
             Ok(None) => Ok(TurnOutcome::Cancelled),
             Err(error) => Err(error),
         };
@@ -823,7 +855,7 @@ impl TurnDriver {
         &mut self,
         mapper: &mut AcpTurnMapper,
         prompt: Vec<ContentBlock>,
-        accepted: Vec<async_channel::Sender<()>>,
+        mut receipts: PromptReceipts,
         initial: bool,
     ) -> Result<TurnOutcome> {
         let connection = self.connection.clone();
@@ -898,9 +930,7 @@ impl TurnDriver {
                 }
                 Wake::Response((arrival, response)) => {
                     if response.is_ok() {
-                        for receipt in &accepted {
-                            let _ = receipt.try_send(());
-                        }
+                        self.report_accepted(std::mem::take(&mut receipts));
                     }
                     while let Ok(notification) = self.notifications.try_recv() {
                         self.handle_notification(mapper, notification).await?;
@@ -1214,9 +1244,9 @@ impl TurnDriver {
         mapper: &mut AcpTurnMapper,
         steer: QueuedFollowUp,
     ) -> Result<()> {
-        if let Some(receipt) = &steer.prompt.accepted {
-            let _ = receipt.try_send(());
-        }
+        let mut receipts = PromptReceipts::default();
+        receipts.add(&steer.prompt);
+        self.report_accepted(receipts);
         if let Some(row) = steer.row {
             self.host.hide_queued_prompt(row).await;
         }

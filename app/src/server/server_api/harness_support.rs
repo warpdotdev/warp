@@ -285,6 +285,9 @@ pub struct ResolvedHarnessPrompt {
     /// query that opens this execution. Absent when the server has none to give.
     #[serde(default)]
     pub user_query_b64: Option<String>,
+    /// Follow-ups whose text is part of `prompt`, to confirm once the agent has received it.
+    #[serde(default)]
+    pub followup_ids: Vec<String>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]

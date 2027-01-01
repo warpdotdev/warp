@@ -20,6 +20,7 @@ mod attachments;
 mod bridge;
 mod cli_transcript;
 mod connection;
+mod followup_delivery;
 mod inbox;
 mod launch;
 mod manifest;
@@ -537,6 +538,7 @@ impl ThirdPartyHarness for AcpHarness {
             model_config: third_party_harness_model_config.cloned(),
             task_id,
             inbox_server,
+            delivery_server: server_api.clone(),
             client: server_api,
             terminal_driver,
             attachments: Arc::new(attachments),
@@ -654,6 +656,7 @@ pub(crate) struct AcpHarnessRunner {
     model_config: Option<HarnessModelConfig>,
     task_id: Option<AmbientAgentTaskId>,
     inbox_server: Option<Arc<ServerApi>>,
+    delivery_server: Arc<ServerApi>,
     client: Arc<dyn HarnessSupportClient>,
     terminal_driver: ModelHandle<TerminalDriver>,
     attachments: Arc<AttachmentResolver>,
@@ -1356,6 +1359,9 @@ impl HarnessRunner for AcpHarnessRunner {
             }
             (Some(_), None) | (None, _) => (follow_up_rx, None),
         };
+        let delivered_followups = self.task_id.map(|task_id| {
+            followup_delivery::connect(self.delivery_server.clone(), task_id, &background)
+        });
         let (mut mapper, mut opening_actions) = match restored_root_task_id {
             Some(root_task_id) => {
                 let mapper = AcpTurnMapper::new(
@@ -1402,6 +1408,12 @@ impl HarnessRunner for AcpHarnessRunner {
             session_id,
             suppressed_startup_message,
             prompt_text,
+            initial_followup_ids: self
+                .opening_base
+                .as_ref()
+                .map(|base| base.followup_ids().to_vec())
+                .unwrap_or_default(),
+            delivered_followups,
             initial_inbox_ready,
             skip_initial_prompt: opening_wake,
             initial_attachments: self.initial_attachments.clone(),

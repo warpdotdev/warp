@@ -285,6 +285,7 @@ fn from_message_lifts_only_the_attribution_and_skips_unattributed_messages() {
         origin: Some(external_origin()),
         author: Some(external_author()),
         source_message: Some(external_source()),
+        followup_ids: vec!["followup".into()],
         ..Default::default()
     };
 
@@ -300,6 +301,10 @@ fn from_message_lifts_only_the_attribution_and_skips_unattributed_messages() {
         "text and mode are the live input's, not the message's"
     );
     assert!(lifted.mode.is_none());
+    assert!(
+        lifted.followup_ids.is_empty(),
+        "a re-sent input must not confirm the original follow-up again"
+    );
 }
 
 #[test]

@@ -734,6 +734,8 @@ fn start(
         session_id: SESSION.to_owned(),
         suppressed_startup_message: None,
         prompt_text: "initial prompt".to_owned(),
+        initial_followup_ids: Vec::new(),
+        delivered_followups: None,
         initial_inbox_ready: None,
         skip_initial_prompt: false,
         initial_attachments: Vec::new(),
@@ -2336,6 +2338,88 @@ fn delivery_receipt_waits_for_a_successful_prompt_response() {
         fixture.agent.respond(&prompt, "end_turn").await;
         receipt.recv().await.unwrap();
         fixture.host.wait_for_finished(2).await;
+        fixture.unbind()
+    };
+    block_on(join(script, driver.run(&mut mapper)));
+}
+
+fn follow_up_with_id(id: &str) -> ExternalHarnessPrompt {
+    ExternalHarnessPrompt {
+        text: "follow-up".into(),
+        attachments: Vec::new(),
+        participant_id: ParticipantId::new(),
+        base: Some(BaseUserQuery::unattributed("test").with_followup_ids(vec![id.to_owned()])),
+        accepted: None,
+    }
+}
+
+#[test]
+fn accepted_prompts_report_the_follow_ups_they_delivered() {
+    let (mut driver, mut mapper, mut fixture) = start_default();
+    let (delivered, reported) = async_channel::unbounded();
+    driver.delivered_followups = Some(delivered);
+    driver.initial_followup_ids = vec!["opening".to_owned()];
+    let script = async {
+        let first = fixture.agent.next_prompt().await;
+        fixture.agent.read_barrier().await;
+        assert!(reported.is_empty());
+        fixture.agent.respond(&first, "end_turn").await;
+        assert_eq!(reported.recv().await.unwrap(), ["opening"]);
+        fixture.host.wait_for_finished(1).await;
+
+        fixture
+            .follow_ups
+            .send(follow_up_with_id("later"))
+            .await
+            .unwrap();
+        let second = fixture.agent.next_prompt().await;
+        fixture.agent.respond(&second, "end_turn").await;
+        assert_eq!(reported.recv().await.unwrap(), ["later"]);
+        fixture.host.wait_for_finished(2).await;
+        fixture.unbind()
+    };
+    block_on(join(script, driver.run(&mut mapper)));
+}
+
+#[test]
+fn rejected_prompt_does_not_report_its_follow_ups() {
+    let (mut driver, mut mapper, mut fixture) = start_default();
+    let (delivered, reported) = async_channel::unbounded();
+    driver.delivered_followups = Some(delivered);
+    driver.initial_followup_ids = vec!["opening".to_owned()];
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0", "id": prompt["id"],
+                "error": { "code": -32603, "message": "not accepted" }
+            }))
+            .await;
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    block_on(join(script, driver.run(&mut mapper)));
+    assert!(reported.try_recv().is_err());
+}
+
+#[test]
+fn injected_steer_reports_its_follow_up_before_the_turn_finishes() {
+    let (mut driver, mut mapper, mut fixture) = start_steering();
+    let (delivered, reported) = async_channel::unbounded();
+    driver.delivered_followups = Some(delivered);
+    let script = async {
+        let first = fixture.agent.next_prompt().await;
+        fixture
+            .follow_ups
+            .send(follow_up_with_id("steered"))
+            .await
+            .unwrap();
+        let steer = fixture.agent.next_steer().await;
+        fixture.agent.answer_steer(&steer, "injected").await;
+        assert_eq!(reported.recv().await.unwrap(), ["steered"]);
+        fixture.agent.respond(&first, "end_turn").await;
+        fixture.host.wait_for_finished(1).await;
         fixture.unbind()
     };
     block_on(join(script, driver.run(&mut mapper)));

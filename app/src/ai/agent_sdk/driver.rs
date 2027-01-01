@@ -614,6 +614,19 @@ impl<T: Clone + Send + 'static> DebugWindowController<T> {
 /// The code must stay `EnvironmentSetupFailed`: `TaskStatusMessage::is_environment_setup_failure`
 /// matches that variant alone, and the cloud-continuation resolver keys its no-CTA tombstone off
 /// that check.
+/// The query that opens a third-party run, carrying the follow-ups its prompt delivers.
+fn opening_query(user_query_b64: Option<&str>, followup_ids: Vec<String>) -> Option<BaseUserQuery> {
+    let query = user_query_b64.and_then(BaseUserQuery::decode_b64);
+    if followup_ids.is_empty() {
+        return query;
+    }
+    Some(
+        query
+            .unwrap_or_else(|| BaseUserQuery::unattributed("user_query_unavailable"))
+            .with_followup_ids(followup_ids),
+    )
+}
+
 fn setup_failure_status_update(error: &AgentDriverError) -> TaskStatusUpdate {
     match error {
         AgentDriverError::SetupCommandFailed {
@@ -3885,10 +3898,7 @@ impl AgentDriver {
                     resolved.resumption_prompt,
                     resolved.context,
                     resolved.harness_usage,
-                    resolved
-                        .user_query_b64
-                        .as_deref()
-                        .and_then(BaseUserQuery::decode_b64),
+                    opening_query(resolved.user_query_b64.as_deref(), resolved.followup_ids),
                 )
             }
         };
