@@ -128,3 +128,43 @@ fn nested_gitlab_and_azure_identities_and_tag_pins_are_accepted() {
         CheckoutBatch::parse(&serde_json::to_vec(&batch).unwrap()).unwrap();
     }
 }
+
+#[test]
+fn sparse_paths_validation_accepts_relative_cones_and_rejects_unsafe_values() {
+    let mut valid = batch();
+    valid["repositories"][0]["sparse_paths"] = json!([".agents/skills/admin-curl", "skills/a"]);
+    let parsed = CheckoutBatch::parse(&serde_json::to_vec(&valid).unwrap()).unwrap();
+    assert_eq!(
+        parsed.repositories[0].sparse_paths,
+        vec![".agents/skills/admin-curl", "skills/a"]
+    );
+
+    for invalid in [
+        json!([""]),
+        json!(["-skills"]),
+        json!(["/skills"]),
+        json!(["skills/"]),
+        json!(["skills/../other"]),
+        json!(["."]),
+        json!([".git/hooks"]),
+        json!(["skills\\a"]),
+        json!(
+            (0..=MAX_SPARSE_PATHS)
+                .map(|i| format!("skills/s{i}"))
+                .collect::<Vec<_>>()
+        ),
+    ] {
+        let mut candidate = batch();
+        candidate["repositories"][0]["sparse_paths"] = invalid;
+        assert!(
+            CheckoutBatch::parse(&serde_json::to_vec(&candidate).unwrap()).is_err(),
+            "expected sparse_paths rejection"
+        );
+    }
+
+    let mut branch_only = batch();
+    branch_only["repositories"][0]["head"] = json!({"type": "BRANCH", "value": "main"});
+    branch_only["repositories"][0]["fetch_branch_only"] = json!(true);
+    branch_only["repositories"][0]["sparse_paths"] = json!(["skills/a"]);
+    assert!(CheckoutBatch::parse(&serde_json::to_vec(&branch_only).unwrap()).is_err());
+}

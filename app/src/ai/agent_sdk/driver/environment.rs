@@ -1539,6 +1539,7 @@ fn checkout_requests_batch(
                     anonymous_public: false,
                     remove_origin: false,
                     reuse_objects_from: None,
+                    sparse_paths: Vec::new(),
                 })
             })
             .collect::<Result<Vec<_>, PrepareEnvironmentError>>()?,

@@ -92,7 +92,7 @@ impl Fixture {
         HashMap<PathBuf, ReferencedSkillSource>,
     ) {
         let mut discovery = self.discovery(forge);
-        let resolved = discovery
+        let (resolved, _) = discovery
             .checkout_sources(&[], |batch| {
                 std::future::ready(Some(fake_checkout(&batch, sources)))
             })
@@ -1566,4 +1566,125 @@ fn a_failed_pinned_checkout_reports_the_commit_and_each_selector() {
             ("skills/guard", UnresolvedReason::RefNotFound)
         ]
     );
+}
+
+#[test]
+fn plan_checkouts_computes_sparse_paths_and_falls_back_for_root_or_unprefixed_globs() {
+    let fixture = Fixture::new(&[
+        (
+            "skills/paths.yaml",
+            "source: acme/paths\ninclude: [skills/a, skills/b/SKILL.md, shared/skills/*, shared/skills/sub]\n",
+        ),
+        (
+            "skills/names.yaml",
+            "source: acme/names\ninclude: [review]\n",
+        ),
+        (
+            "skills/root-glob.yaml",
+            "source: acme/root-glob\ninclude: [\"**/SKILL.md\"]\n",
+        ),
+        (
+            "skills/root-path.yaml",
+            "source: acme/root-path\ninclude: [./SKILL.md]\n",
+        ),
+    ]);
+    let discovery = fixture.discovery(GITHUB);
+    let (batch, _) = plan_checkouts(
+        &discovery.levels,
+        &fixture.root.join("out"),
+        &HashMap::new(),
+    );
+    let by_repo: HashMap<_, _> = batch
+        .repositories
+        .iter()
+        .map(|request| {
+            (
+                request.source.repo_name.as_str(),
+                request.sparse_paths.clone(),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        by_repo["paths"],
+        vec!["shared/skills", "skills/a", "skills/b"]
+    );
+    assert!(
+        !by_repo["names"].is_empty() && by_repo["names"].contains(&".agents/skills".to_owned()),
+        "name references should restrict to standard skill provider paths: {:?}",
+        by_repo["names"]
+    );
+    assert!(by_repo["root-glob"].is_empty());
+    assert!(by_repo["root-path"].is_empty());
+}
+
+#[test]
+fn pass2_expanded_reference_rechecks_out_when_sparse_pass1_does_not_cover_new_paths() {
+    let mut fixture = Fixture::new(&[]);
+    fixture.imports = vec![imported(
+        "imports/bundle.yaml",
+        "shared",
+        &[("bundle/skills/*", true, "*")],
+        &[],
+    )];
+    let mut discovery = fixture.discovery(GITHUB);
+    let batches = std::cell::RefCell::new(Vec::new());
+    let (resolved, timings) = discovery
+        .checkout_sources(&[], |batch| {
+            batches.borrow_mut().push(batch.clone());
+            let mut outcomes = Vec::new();
+            for (index, request) in batch.repositories.iter().enumerate() {
+                let dir = batch.working_dir.join(&request.checkout_name);
+                if batch.working_dir.ends_with("sources") {
+                    let skills_dir = dir.join("bundle/skills");
+                    fs::create_dir_all(&skills_dir).unwrap();
+                    fs::write(
+                        skills_dir.join("extra.yaml"),
+                        format!(
+                            "source: acme/shared@{APPLIED_COMMIT}\ninclude: [other/skills/helper]\n"
+                        ),
+                    )
+                    .unwrap();
+                } else {
+                    write_skill(&dir.join("other/skills/helper"));
+                }
+                outcomes.push(CheckoutOutcome {
+                    request_index: index,
+                    failure: None,
+                    diagnostics: String::new(),
+                    duration_ms: 1,
+                    resolved_head: Some(APPLIED_COMMIT.to_owned()),
+                });
+            }
+            std::future::ready(Some(CheckoutReport {
+                requests: batch.repositories,
+                outcomes,
+                identity_diagnostics: None,
+            }))
+        })
+        .now_or_never()
+        .unwrap();
+
+    let batches = batches.into_inner();
+    assert_eq!(batches.len(), 2);
+    assert_eq!(
+        batches[0].repositories[0].sparse_paths,
+        vec!["bundle/skills"]
+    );
+    assert_eq!(
+        batches[1].repositories[0].sparse_paths,
+        vec!["bundle/skills", "other/skills/helper"]
+    );
+    assert_eq!(timings.sources_repos, 1);
+    assert_eq!(timings.sources_sparse, 1);
+    assert_eq!(timings.targets_repos, 1);
+    assert_eq!(timings.targets_sparse, 1);
+
+    let (_, report, _) = materialize(&discovery, &resolved);
+    let extra = report
+        .references
+        .iter()
+        .find(|file| file.reference_file.ends_with("bundle/skills/extra.yaml"))
+        .unwrap();
+    assert_eq!(loaded(extra), ["other/skills/helper"]);
 }

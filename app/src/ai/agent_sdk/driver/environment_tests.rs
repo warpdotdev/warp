@@ -743,6 +743,7 @@ fn checkout_batch<const COUNT: usize>(checkout_names: [&str; COUNT]) -> Checkout
                 expected_sha: None,
                 remove_origin: false,
                 reuse_objects_from: None,
+                sparse_paths: Vec::new(),
 
                 source: RepositoryIdentity {
                     git_host: None,

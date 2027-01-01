@@ -149,6 +149,14 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
     {
         return Err(anyhow!("workspace object reuse requires a legacy checkout"));
     }
+    if batch
+        .repositories
+        .iter()
+        .any(|request| !request.sparse_paths.is_empty())
+        && (!args.legacy_preparation || args.remove_origins_only)
+    {
+        return Err(anyhow!("sparse checkout requires a legacy checkout"));
+    }
     let mirror_root = (!args.remove_origins_only)
         .then(optional_mirror_root)
         .flatten();
@@ -503,6 +511,7 @@ async fn checkout_batch_with_preparation(
     let mut outcomes = vec![None; batch.repositories.len()];
     let mut completed = stream::iter(groups.into_values().map(|requests| async move {
         let mut outcomes = Vec::new();
+        let mut refreshed_mirror = None;
         for (index, request) in requests {
             let label = repository_label(request);
             log::info!("Repository {label}: starting checkout");
@@ -514,6 +523,7 @@ async fn checkout_batch_with_preparation(
                 tags.cloud_agent = true,
                 repo = %label,
                 fetch_branch_only = request.fetch_branch_only,
+                sparse = !request.sparse_paths.is_empty(),
                 result_ok = tracing::field::Empty,
                 err = tracing::field::Empty,
             );
@@ -528,6 +538,7 @@ async fn checkout_batch_with_preparation(
                         &batch.working_dir,
                         mirror_root,
                         fail_if_target_exists,
+                        &mut refreshed_mirror,
                         &mut git,
                     )
                     .await?;
@@ -996,6 +1007,7 @@ async fn checkout(
     working_dir: &Path,
     mirror_root: Option<&Path>,
     fail_if_target_exists: bool,
+    refreshed_mirror: &mut Option<bool>,
     git: &mut Git,
 ) -> Result<(), CheckoutFailureKind> {
     let mut existing_field = false;
@@ -1034,6 +1046,7 @@ async fn checkout(
                     &url,
                     workspace,
                     &target,
+                    &request.sparse_paths,
                     &mut reuse_git,
                 ),
             )
@@ -1050,7 +1063,8 @@ async fn checkout(
             .map(|root| root.join(mirror_key(request).as_str()));
         if let Some(mirror) = &mirror {
             cache_path = "cold_direct";
-            if attempt_cached_checkout(request, &url, &target, mirror, git).await?
+            if attempt_cached_checkout(request, &url, &target, mirror, refreshed_mirror, git)
+                .await?
                 == CachedCheckout::Built
             {
                 cache_hit = true;
@@ -1195,11 +1209,36 @@ async fn advertised_revision(
     })
 }
 
+async fn configure_sparse_checkout(
+    target: &Path,
+    sparse_paths: &[String],
+    git: &mut Git,
+) -> Result<(), ()> {
+    configure_sparse_checkout_with_env(target, sparse_paths, &[], git).await
+}
+
+async fn configure_sparse_checkout_with_env(
+    target: &Path,
+    sparse_paths: &[String],
+    extra_env: &[(&str, &OsStr)],
+    git: &mut Git,
+) -> Result<(), ()> {
+    if sparse_paths.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["sparse-checkout", "set", "--cone", "--"];
+    args.extend(sparse_paths.iter().map(String::as_str));
+    git.run_with_env("sparse checkout configuration", target, &args, extra_env)
+        .await?;
+    Ok(())
+}
+
 async fn checkout_from_workspace(
     head: Option<&RepositoryHeadRef>,
     url: &str,
     workspace: &Path,
     target: &Path,
+    sparse_paths: &[String],
     git: &mut Git,
 ) -> Result<(), ()> {
     let objects = workspace_objects(workspace).await.ok_or(())?;
@@ -1226,6 +1265,7 @@ async fn checkout_from_workspace(
 
     // Read only workspace objects, never its refs or Git config. The receiving Git process
     // validates the transferred pack and the result does not retain the alternate.
+    let sparse = !sparse_paths.is_empty();
     git.run_with_env(
         "init workspace object view",
         &source,
@@ -1233,6 +1273,15 @@ async fn checkout_from_workspace(
         &local_env,
     )
     .await?;
+    if sparse {
+        git.run_with_env(
+            "enable workspace object filter",
+            &source,
+            &["config", "--local", "uploadpack.allowFilter", "true"],
+            &local_env,
+        )
+        .await?;
+    }
     fs::write(
         source.join("objects/info/alternates"),
         format!("{objects}\n"),
@@ -1253,21 +1302,23 @@ async fn checkout_from_workspace(
         &local_env,
     )
     .await?;
+    let mut fetch_args = vec![
+        "-c",
+        "fetch.fsckObjects=true",
+        "fetch",
+        "--depth=1",
+        "--no-tags",
+        "--no-auto-maintenance",
+        "--no-recurse-submodules",
+    ];
+    if sparse {
+        fetch_args.push("--filter=blob:none");
+    }
+    fetch_args.extend(["--", local_url.as_str(), "refs/heads/skill-source"]);
     git.run_with_env(
         "transfer workspace objects",
         &checkout,
-        &[
-            "-c",
-            "fetch.fsckObjects=true",
-            "fetch",
-            "--depth=1",
-            "--no-tags",
-            "--no-auto-maintenance",
-            "--no-recurse-submodules",
-            "--",
-            local_url.as_str(),
-            "refs/heads/skill-source",
-        ],
+        &fetch_args,
         &local_env,
     )
     .await?;
@@ -1282,14 +1333,31 @@ async fn checkout_from_workspace(
     if received.trim() != revision.sha {
         return Err(());
     }
+    if sparse {
+        configure_sparse_checkout_with_env(&checkout, sparse_paths, &local_env, git).await?;
+    }
     let mut args = vec!["checkout", "--quiet"];
     match &revision.default_branch {
         Some(branch) => args.extend(["-B", branch]),
         None => args.push("--detach"),
     }
     args.push(&revision.sha);
-    git.run("materialize workspace commit", &checkout, &args)
-        .await?;
+    if sparse {
+        git.run_with_env("materialize workspace commit", &checkout, &args, &local_env)
+            .await?;
+        let promisor_section = format!("remote.{local_url}");
+        let _ = git
+            .run_with_env(
+                "cleanup workspace promisor remote",
+                &checkout,
+                &["config", "--local", "--remove-section", &promisor_section],
+                &local_env,
+            )
+            .await;
+    } else {
+        git.run("materialize workspace commit", &checkout, &args)
+            .await?;
+    }
     git.run(
         "record skill source remote",
         &checkout,
@@ -1317,22 +1385,39 @@ async fn attempt_cached_checkout(
     url: &str,
     target: &Path,
     mirror: &Path,
+    refreshed_mirror: &mut Option<bool>,
     git: &mut Git,
 ) -> Result<CachedCheckout, CheckoutFailureKind> {
     let result = async {
-        let Ok(partial) = refresh_mirror(mirror, url, git).await else {
-            return Ok(CachedCheckout::Failed);
+        let partial = match *refreshed_mirror {
+            Some(partial) => partial,
+            None => {
+                let Ok(partial) = refresh_mirror(mirror, url, git).await else {
+                    return Ok(CachedCheckout::Failed);
+                };
+                *refreshed_mirror = Some(partial);
+                partial
+            }
         };
         if let Err(error) = fs::create_dir(target).await {
             git.record_error("could not create cached checkout target", error);
             return Ok(CachedCheckout::Failed);
         }
-        if clone_from_mirror(request.head.as_ref(), url, target, mirror, partial, git)
-            .await
-            .is_ok()
+        if clone_from_mirror(
+            request.head.as_ref(),
+            url,
+            target,
+            mirror,
+            partial,
+            &request.sparse_paths,
+            git,
+        )
+        .await
+        .is_ok()
         {
             return Ok(CachedCheckout::Built);
         }
+        *refreshed_mirror = None;
         fs::remove_dir_all(target).await.map_err(|error| {
             git.record_error("could not remove failed cached checkout target", error);
             CheckoutFailureKind::RemoveTarget
@@ -1752,6 +1837,7 @@ async fn clone_from_mirror(
     target: &Path,
     mirror: &Path,
     partial: bool,
+    sparse_paths: &[String],
     git: &mut Git,
 ) -> Result<(), CheckoutFailureKind> {
     let result = async {
@@ -1820,6 +1906,9 @@ async fn clone_from_mirror(
         } else {
             None
         };
+        configure_sparse_checkout(target, sparse_paths, git)
+            .await
+            .map_err(|_| clone_error)?;
         materialize_cached_head(head, target, partial, git)
             .await
             .map_err(|_| checkout_error)?;
@@ -2031,7 +2120,7 @@ async fn clone_repository(
 ) -> Result<(), CheckoutFailureKind> {
     let result = async {
         let mut args = vec!["clone", "--quiet", "--filter=blob:none"];
-        if request.head.is_some() {
+        if request.head.is_some() || !request.sparse_paths.is_empty() {
             args.push("--no-checkout");
         }
         if request.fetch_branch_only {
@@ -2095,6 +2184,18 @@ async fn checkout_requested_head(
     let result = async {
         let checkout_error = CheckoutFailureKind::Checkout;
         let Some(head) = &request.head else {
+            if !request.sparse_paths.is_empty() {
+                configure_sparse_checkout(target, &request.sparse_paths, git)
+                    .await
+                    .map_err(|_| checkout_error)?;
+                git.run(
+                    "sparse default checkout",
+                    target,
+                    &["checkout", "--quiet", "HEAD"],
+                )
+                .await
+                .map_err(|_| checkout_error)?;
+            }
             return Ok(());
         };
         let default_branch = if request.fetch_branch_only {
@@ -2137,6 +2238,9 @@ async fn checkout_requested_head(
             }
             None
         };
+        configure_sparse_checkout(target, &request.sparse_paths, git)
+            .await
+            .map_err(|_| checkout_error)?;
         // Detached, so the working tree is exactly the requested head and not a local branch
         // that could drift from it.
         git.run(

@@ -16,14 +16,17 @@ use ai::skills::{
     read_skills, resolve_skills_dirs,
 };
 use cloud_object_models::SourceRepo;
+use instant::Instant;
 use serde::Serialize;
 use serde_json::{Value, json};
+use tracing::Instrument as _;
 use walkdir::WalkDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
 use warpui::ModelSpawner;
 
 use super::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutReport, CheckoutRequest, MAX_CHECKOUT_REQUESTS,
+    MAX_SPARSE_PATHS, is_valid_sparse_path,
 };
 use super::harness::create_symlink;
 use super::{AgentDriver, environment};
@@ -200,25 +203,104 @@ pub(super) struct SkillReferenceDiscovery {
     levels: Vec<Level>,
 }
 
+#[derive(Default)]
+struct CheckoutTimings {
+    sources_ms: u64,
+    sources_repos: usize,
+    sources_sparse: usize,
+    expand_ms: u64,
+    targets_ms: u64,
+    targets_repos: usize,
+    targets_sparse: usize,
+}
+
 impl SkillReferenceDiscovery {
     async fn checkout_sources<F: Future<Output = Option<CheckoutReport>> + Send>(
         &mut self,
         workspace_repositories: &[SourceRepo],
         checkout: impl Fn(CheckoutBatch) -> F,
-    ) -> HashMap<SourceIdentity, Checkout> {
+    ) -> (HashMap<SourceIdentity, Checkout>, CheckoutTimings) {
         let mut resolved = HashMap::new();
+        let mut timings = CheckoutTimings::default();
         // Only the pinned shared source can export references. Its targets are not shared sources.
-        let (batch, planned) = self.plan_sources(workspace_repositories, &resolved);
-        let report = checkout(batch.clone()).await;
+        let (batch, planned) = self.plan_sources_in("sources", workspace_repositories, &resolved);
+        let pass1_sparse: HashMap<SourceIdentity, Vec<String>> = planned
+            .iter()
+            .filter_map(|(key, index)| {
+                let index = (*index).ok()?;
+                Some((key.clone(), batch.repositories[index].sparse_paths.clone()))
+            })
+            .collect();
+        timings.sources_repos = batch.repositories.len();
+        timings.sources_sparse = batch
+            .repositories
+            .iter()
+            .filter(|request| !request.sparse_paths.is_empty())
+            .count();
+        let started = Instant::now();
+        let report = checkout(batch.clone())
+            .instrument(tracing::info_span!(
+                "skill_references_checkout_sources",
+                tags.cloud_agent = true,
+                repo_count = timings.sources_repos,
+                sparse_count = timings.sources_sparse,
+            ))
+            .await;
+        timings.sources_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         resolved.extend(checkouts(planned, &batch, report.as_ref()));
-        if self.expand_imports(&resolved) {
-            let (batch, planned) = self.plan_sources(workspace_repositories, &resolved);
-            let report = checkout(batch.clone()).await;
+
+        let expand_started = Instant::now();
+        let expanded = {
+            let span = tracing::info_span!(
+                "skill_references_expand_imports",
+                tags.cloud_agent = true,
+                expanded = tracing::field::Empty,
+            );
+            let _entered = span.enter();
+            let expanded = self.expand_imports(&resolved);
+            span.record("expanded", expanded);
+            expanded
+        };
+        timings.expand_ms = u64::try_from(expand_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+        if expanded {
+            // If an expanded reference targets the same source identity as a sparse pass-1
+            // checkout with additional paths, drop it so pass 2 checks out the union.
+            let expanded_paths = planned_sparse_paths(&self.levels);
+            for (key, existing_paths) in &pass1_sparse {
+                if existing_paths.is_empty() {
+                    continue;
+                }
+                if let Some(needed) = expanded_paths.get(key)
+                    && !sparse_paths_cover(existing_paths, needed)
+                {
+                    resolved.remove(key);
+                }
+            }
+            let (batch, planned) =
+                self.plan_sources_in("targets", workspace_repositories, &resolved);
+            timings.targets_repos = batch.repositories.len();
+            timings.targets_sparse = batch
+                .repositories
+                .iter()
+                .filter(|request| !request.sparse_paths.is_empty())
+                .count();
+            let started = Instant::now();
+            let report = checkout(batch.clone())
+                .instrument(tracing::info_span!(
+                    "skill_references_checkout_targets",
+                    tags.cloud_agent = true,
+                    repo_count = timings.targets_repos,
+                    sparse_count = timings.targets_sparse,
+                ))
+                .await;
+            timings.targets_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             resolved.extend(checkouts(planned, &batch, report.as_ref()));
         }
-        resolved
+        (resolved, timings)
     }
 
+    #[cfg(test)]
     fn plan_sources(
         &self,
         workspace_repositories: &[SourceRepo],
@@ -229,6 +311,15 @@ impl SkillReferenceDiscovery {
         } else {
             "targets"
         };
+        self.plan_sources_in(dir, workspace_repositories, existing)
+    }
+
+    fn plan_sources_in(
+        &self,
+        dir: &str,
+        workspace_repositories: &[SourceRepo],
+        existing: &HashMap<SourceIdentity, Checkout>,
+    ) -> (CheckoutBatch, Planned) {
         let (mut batch, sources) = plan_checkouts(&self.levels, &self.root.join(dir), existing);
         if !batch.repositories.is_empty() && self.workspace_root.is_absolute() {
             let workspace_paths: HashMap<_, _> = workspace_repositories
@@ -403,7 +494,7 @@ impl AgentDriver {
     ) -> SkillSourcesReport {
         // Starts empty so nothing from an earlier attempt in the same sandbox is reused.
         let _ = fs::remove_dir_all(&discovery.root);
-        let resolved = discovery
+        let (resolved, timings) = discovery
             .checkout_sources(workspace_repositories, |request| async move {
                 if request.repositories.is_empty() {
                     return None;
@@ -420,11 +511,42 @@ impl AgentDriver {
                     .await
             })
             .await;
-        let (skill_dirs, report, referenced_skill_sources) = materialize(&discovery, &resolved);
+        let materialize_started = Instant::now();
+        let (skill_dirs, report, referenced_skill_sources) = {
+            let span = tracing::info_span!(
+                "skill_references_materialize",
+                tags.cloud_agent = true,
+                file_count = tracing::field::Empty,
+                loaded_count = tracing::field::Empty,
+                warning_count = tracing::field::Empty,
+            );
+            let _entered = span.enter();
+            let result = materialize(&discovery, &resolved);
+            let loaded_count: usize = result
+                .1
+                .references
+                .iter()
+                .map(|file| file.loaded.len())
+                .sum();
+            span.record("file_count", result.1.references.len());
+            span.record("loaded_count", loaded_count);
+            span.record("warning_count", result.1.warning_count());
+            result
+        };
+        let materialize_ms =
+            u64::try_from(materialize_started.elapsed().as_millis()).unwrap_or(u64::MAX);
         log::info!(
-            "Skill references: {} file(s), {} warning(s)",
+            "Skill references: {} file(s), {} warning(s) (sources={}ms [{} repo(s), {} sparse], expand={}ms, targets={}ms [{} repo(s), {} sparse], materialize={}ms)",
             report.references.len(),
-            report.warning_count()
+            report.warning_count(),
+            timings.sources_ms,
+            timings.sources_repos,
+            timings.sources_sparse,
+            timings.expand_ms,
+            timings.targets_ms,
+            timings.targets_repos,
+            timings.targets_sparse,
+            materialize_ms,
         );
         let _ = foreground
             .spawn(move |me, _| {
@@ -685,12 +807,139 @@ fn identity(source: &SkillSource, anonymous_public: bool) -> SourceIdentity {
     )
 }
 
+/// Returns the literal directory prefix of a path glob before any glob metacharacter,
+/// or `None` when the glob can match anywhere at the repository root.
+fn glob_literal_prefix(glob: &str) -> Option<String> {
+    let mut segments = Vec::new();
+    for segment in glob
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+    {
+        if segment.contains(['*', '?', '[', ']', '{', '}', '\\']) {
+            break;
+        }
+        segments.push(segment);
+    }
+    if segments.last() == Some(&SKILL_FILE) {
+        segments.pop();
+    }
+    (!segments.is_empty()).then(|| segments.join("/"))
+}
+
+/// Computes deduplicated cone sparse-checkout prefixes covering every file in `files`,
+/// or an empty list when any entry requires a full checkout.
+fn sparse_paths_for_source(files: &[(&LevelFile, &SkillReferenceFile)]) -> Vec<String> {
+    if files.is_empty() {
+        return Vec::new();
+    }
+    let mut paths = Vec::new();
+    for &(level_file, parsed) in files {
+        if let Some(ImportProvenance::Bundle { labels, .. }) = &level_file.import
+            && let Some(dir) = parsed
+                .include
+                .iter()
+                .zip(labels.iter())
+                .find_map(|(entry, label)| shared_skills_dir(entry, label))
+        {
+            let dir = dir.to_string_lossy().replace('\\', "/");
+            let dir = normalized_path(&dir);
+            if dir == "." {
+                return Vec::new();
+            }
+            paths.push(dir);
+        }
+        for entry in &parsed.include {
+            match entry {
+                SkillReferenceEntry::Path(path) => {
+                    let dir = normalized_path(path);
+                    if dir == "." {
+                        return Vec::new();
+                    }
+                    paths.push(dir);
+                }
+                SkillReferenceEntry::Name(_) | SkillReferenceEntry::NameGlob(_) => {
+                    for provider in SKILL_PROVIDER_DEFINITIONS.iter() {
+                        let dir = provider.skills_path.to_string_lossy().replace('\\', "/");
+                        let dir = normalized_path(&dir);
+                        if dir == "." {
+                            return Vec::new();
+                        }
+                        paths.push(dir);
+                    }
+                }
+                SkillReferenceEntry::PathGlob(glob) => {
+                    let Some(prefix) = glob_literal_prefix(glob) else {
+                        return Vec::new();
+                    };
+                    paths.push(prefix);
+                }
+            }
+        }
+    }
+    if paths.is_empty() || !paths.iter().all(|path| is_valid_sparse_path(path)) {
+        return Vec::new();
+    }
+    paths.sort();
+    paths.dedup();
+    let mut pruned: Vec<String> = Vec::with_capacity(paths.len());
+    for path in paths {
+        let covered = pruned.iter().any(|prefix| {
+            path.strip_prefix(prefix.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        });
+        if !covered {
+            pruned.push(path);
+        }
+    }
+    if pruned.len() > MAX_SPARSE_PATHS {
+        return Vec::new();
+    }
+    pruned
+}
+
+/// Maps each distinct source identity in `levels` to its cone sparse-checkout prefixes.
+fn planned_sparse_paths(levels: &[Level]) -> HashMap<SourceIdentity, Vec<String>> {
+    let mut grouped: HashMap<SourceIdentity, Vec<(&LevelFile, &SkillReferenceFile)>> =
+        HashMap::new();
+    for file in levels.iter().flat_map(|level| &level.files) {
+        if let Ok(parsed) = &file.parsed {
+            grouped
+                .entry(identity(&parsed.source, file.is_warp_hosted()))
+                .or_default()
+                .push((file, parsed));
+        }
+    }
+    grouped
+        .into_iter()
+        .map(|(key, files)| (key, sparse_paths_for_source(&files)))
+        .collect()
+}
+
+/// Whether `existing` cone paths cover every path in `needed` (empty means full checkout).
+fn sparse_paths_cover(existing: &[String], needed: &[String]) -> bool {
+    if existing.is_empty() {
+        return true;
+    }
+    if needed.is_empty() {
+        return false;
+    }
+    needed.iter().all(|path| {
+        existing.iter().any(|prefix| {
+            path == prefix
+                || path
+                    .strip_prefix(prefix.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+    })
+}
+
 /// One checkout request per distinct source, checked out into `sources_dir`.
 fn plan_checkouts(
     levels: &[Level],
     sources_dir: &Path,
     existing: &HashMap<SourceIdentity, Checkout>,
 ) -> (CheckoutBatch, Planned) {
+    let sparse_by_source = planned_sparse_paths(levels);
     let mut repositories = Vec::new();
     let mut planned = HashMap::new();
     let sources = levels
@@ -702,6 +951,7 @@ fn plan_checkouts(
         if existing.contains_key(&key) {
             continue;
         }
+        let sparse_paths = sparse_by_source.get(&key).cloned().unwrap_or_default();
         let hash_map::Entry::Vacant(slot) = planned.entry(key) else {
             continue;
         };
@@ -735,6 +985,7 @@ fn plan_checkouts(
                 .map(|head| head.value().to_owned()),
             remove_origin: false,
             reuse_objects_from: None,
+            sparse_paths,
         };
         // An invalid request would fail the helper's whole batch, so it's rejected here alone.
         slot.insert(match request.validate() {

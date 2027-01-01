@@ -23,6 +23,7 @@ fn request(owner: &str, repo: &str) -> CheckoutRequest {
         expected_sha: None,
         remove_origin: false,
         reuse_objects_from: None,
+        sparse_paths: Vec::new(),
     }
 }
 

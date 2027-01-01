@@ -342,6 +342,7 @@ fn github_mirrors_are_qualified_by_host_and_instance() {
         remove_origin: false,
         anonymous_public: false,
         reuse_objects_from: None,
+        sparse_paths: Vec::new(),
     };
     let mut second = first.clone();
     second.source.git_host = Some("github.other.com".into());
@@ -1414,6 +1415,7 @@ fn failed_cached_attempt_cleans_only_its_new_checkout() {
                 CANONICAL_URL,
                 &target,
                 &fixture.mirror(),
+                &mut None,
                 &mut Git::default(),
             )))
             .unwrap();
@@ -2580,6 +2582,7 @@ impl Fixture {
             expected_sha: None,
             remove_origin: false,
             reuse_objects_from: None,
+            sparse_paths: Vec::new(),
 
             source: RepositoryIdentity {
                 git_host: None,
@@ -2897,4 +2900,115 @@ fn serve_git_http(mut stream: TcpStream, root: &Path, authorization: &str, recei
         .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n")
         .unwrap();
     stream.write_all(&output.stdout).unwrap();
+}
+
+#[test]
+fn sparse_workspace_direct_and_mirror_checkouts_materialize_only_requested_paths_and_open_with_git2()
+ {
+    fixture_test(
+        "sparse_workspace_direct_and_mirror_checkouts_materialize_only_requested_paths_and_open_with_git2",
+        |fixture| {
+            let seed = fixture.seed();
+            fs::create_dir_all(seed.join("skills/wanted")).unwrap();
+            fs::create_dir_all(seed.join("unrelated/dir")).unwrap();
+            fs::write(
+                seed.join("skills/wanted/SKILL.md"),
+                "---\nname: wanted\n---\n",
+            )
+            .unwrap();
+            fs::write(seed.join("unrelated/dir/large.txt"), "not needed\n").unwrap();
+            git(
+                &seed,
+                &["add", "skills/wanted/SKILL.md", "unrelated/dir/large.txt"],
+            );
+            git(&seed, &["commit", "-m", "add skill and unrelated dir"]);
+            let tip = git(&seed, &["rev-parse", "HEAD"]);
+            git(&seed, &["push", "origin", "HEAD:refs/heads/main"]);
+
+            // 1. Sparse workspace-object reuse
+            fixture.prepare(fixture.request("workspace", None), false);
+            let mut ws_req = fixture.request("sparse-ws", None);
+            ws_req.reuse_objects_from = Some(fixture.work().join("workspace"));
+            ws_req.sparse_paths = vec!["skills/wanted".into()];
+
+            // 2. Sparse direct checkout (default branch + pinned commit)
+            let mut direct_default = fixture.request("sparse-direct", None);
+            direct_default.sparse_paths = vec!["skills/wanted".into()];
+            let mut direct_pin = fixture.request(
+                "sparse-pin",
+                Some(RepositoryHeadRef::CommitSha(tip.clone())),
+            );
+            direct_pin.sparse_paths = vec!["skills/wanted".into()];
+
+            let outcomes = checkout_batch(
+                &fixture.batch(vec![ws_req, direct_default, direct_pin]),
+                None,
+            )
+            .unwrap();
+            assert_succeeded(&outcomes);
+
+            // 3. Warm mirror sparse checkout + in-batch mirror refresh reuse across 2 requests
+            let seed_mirror_req = fixture.request("seed-mirror", None);
+            let seed_outcomes = checkout_batch(
+                &fixture.batch(vec![seed_mirror_req]),
+                optional_mirror_root().as_deref(),
+            )
+            .unwrap();
+            assert_succeeded(&seed_outcomes);
+
+            let mut mirror_default = fixture.request("sparse-mirror-default", None);
+            mirror_default.sparse_paths = vec!["skills/wanted".into()];
+            let mut mirror_pin = fixture.request(
+                "sparse-mirror-pin",
+                Some(RepositoryHeadRef::CommitSha(tip.clone())),
+            );
+            mirror_pin.sparse_paths = vec!["skills/wanted".into()];
+            let mirror_outcomes = checkout_batch(
+                &fixture.batch(vec![mirror_default, mirror_pin]),
+                optional_mirror_root().as_deref(),
+            )
+            .unwrap();
+            assert_succeeded(&mirror_outcomes);
+
+            for name in [
+                "sparse-ws",
+                "sparse-direct",
+                "sparse-pin",
+                "sparse-mirror-default",
+                "sparse-mirror-pin",
+            ] {
+                let target = fixture.work().join(name);
+                assert!(
+                    target.join("skills/wanted/SKILL.md").is_file(),
+                    "{name} missing requested skill"
+                );
+                assert!(
+                    !target.join("unrelated/dir/large.txt").exists(),
+                    "{name} should not materialize unrelated directory"
+                );
+                assert_eq!(
+                    git(&target, &["rev-parse", "HEAD"]),
+                    tip,
+                    "{name} HEAD mismatch"
+                );
+                if !name.starts_with("sparse-mirror-") {
+                    let repo = git2::Repository::open(&target)
+                        .unwrap_or_else(|err| panic!("git2 failed to open {name}: {err}"));
+                    let head = repo
+                        .head()
+                        .unwrap()
+                        .peel_to_commit()
+                        .unwrap()
+                        .id()
+                        .to_string();
+                    assert_eq!(head, tip, "{name} git2 HEAD mismatch");
+                }
+                let config = fs::read_to_string(target.join(".git/config")).unwrap();
+                assert!(
+                    !config.contains("file://"),
+                    "{name} retained temporary file:// promisor remote in .git/config"
+                );
+            }
+        },
+    );
 }
