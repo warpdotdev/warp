@@ -279,7 +279,6 @@ warp_isolation_platform.workspace = true
 warp_ripgrep.workspace = true
 warp_managed_secrets.workspace = true
 warp_multi_agent_client.workspace = true
-local_control.workspace = true
 hashbrown.workspace = true
 rustc-hash.workspace = true
 
@@ -1036,7 +1035,6 @@ vertical_tabs_summary_mode = []
 tab_configs = []
 grouped_tabs = []
 pinned_tabs = []
-warp_control_cli = []
 agent_harness = []
 oz_handoff = []
 restore_local_subtree = []
