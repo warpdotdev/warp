@@ -411,6 +411,29 @@ PROMPT_COMMAND=('printf "\033]0;TEST_TAB_TITLE\a"' 'echo hello')
         ))
 }
 
+pub fn test_zsh_bootstraps_with_strict_options_in_zshrc() -> Builder {
+    new_builder()
+        .set_should_run_test(|| {
+            let (starter, _) = current_shell_starter_and_version();
+            starter.shell_type() == ShellType::Zsh
+        })
+        .with_setup(|utils| {
+            write_rc_files_for_test(
+                utils.test_dir(),
+                "setopt NO_UNSET GLOB_SUBST\n",
+                [ShellRcType::Zsh],
+            );
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        // The brackets in the command must reach Warp literally, even with GLOB_SUBST enabled.
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            r#"print -r -- "$options[globsubst] $options[unset]""#.to_string(),
+            ExpectedExitStatus::Success,
+            "on off",
+        ))
+}
+
 /// Ensures that the zsh bootstrap script's precmd/preexec hooks work correctly when the user
 /// has `setopt nounset` (set -u) enabled. This option causes the shell to error when referencing
 /// unset variables, so we need to use `${VAR:-}` syntax for external environment variables.

@@ -252,7 +252,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
   # Note that this is very performance sensitive code, so try not to
   # invoke any external commands in here.
   warp_preexec () {
-      local warp_escaped_command="$(warp_escape_json $1)"
+      local warp_escaped_command="$(warp_escape_json "$1")"
       warp_send_json_message "{\"hook\": \"Preexec\", \"value\": {\"command\": \"$warp_escaped_command\", \"session_id\": $WARP_SESSION_ID}}"
       warp_maybe_send_reset_grid_osc
 
@@ -1446,6 +1446,8 @@ esac
     esac
   fi
 
+  os_category=""
+  linux_distribution=""
   if kernel_name="$(uname)"; then
     if [[ "$kernel_name" == "Darwin" ]]; then
       os_category="MacOS"
@@ -1459,7 +1461,7 @@ esac
       elif test -f "$fallback_os_release_filepath"; then
         os_release_file="$fallback_os_release_filepath"
       fi
-      if test -f "$os_release_file"; then
+      if test -f "${os_release_file:-}"; then
         linux_distribution="$(cat $os_release_file | sed -nE 's/^NAME="(.*)"$/\1/p')"
       fi
     fi
@@ -1777,7 +1779,7 @@ esac
 
   function warp_bootstrapped () {
     # Note that for now we don't support dynamically changing HISTFILE within a session.
-    local escaped_histfile="$(warp_escape_json $HISTFILE)"
+    local escaped_histfile="$(warp_escape_json "${HISTFILE:-}")"
 
     # The output of `alias` can include control characters that need to be escaped.
     local escaped_aliases="$(warp_escape_json "`alias`")"
@@ -1794,9 +1796,9 @@ esac
     # The list of options enabled for the current shell.
     local shell_options="$(warp_escape_json "`setopt`")"
 
-    local escaped_editor="$(warp_escape_json "$EDITOR")"
-    local escaped_shell_path="$(warp_escape_json "${commands[zsh]}")"
-    local escaped_cdpath="$(warp_escape_json "$CDPATH")"
+    local escaped_editor="$(warp_escape_json "${EDITOR:-}")"
+    local escaped_shell_path="$(warp_escape_json "${commands[zsh]:-}")"
+    local escaped_cdpath="$(warp_escape_json "${CDPATH:-}")"
     local escaped_json="{\"hook\": \"Bootstrapped\", \"value\": {\"histfile\": \"$escaped_histfile\", \"session_id\": $WARP_SESSION_ID, \"shell\": \"zsh\", \"home_dir\": \"$HOME\", \"path\": \"$escaped_path\", \"cdpath\": \"$escaped_cdpath\", \"editor\": \"$escaped_editor\", \"env_var_names\":  \"$env_var_names\", \"abbreviations\": \"$escaped_abbrs\", \"aliases\": \"$escaped_aliases\", \"function_names\": \"$function_names\",  \"builtins\": \"$escaped_builtins\",  \"keywords\": \"$escaped_keywords\", \"shell_version\": \"$ZSH_VERSION\", \"shell_options\": \"$shell_options\", \"rcfiles_start_time\": \"$rcfiles_start_time\", \"rcfiles_end_time\": \"$rcfiles_end_time\", \"shell_plugins\": \"$escaped_shell_plugins\", \"os_category\": \"$os_category\", \"linux_distribution\": \"$linux_distribution\", \"wsl_name\": \"${WSL_DISTRO_NAME:-}\", \"shell_path\": \"$escaped_shell_path\"}}"
     warp_send_json_message "$escaped_json"
   }
