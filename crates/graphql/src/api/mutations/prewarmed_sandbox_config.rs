@@ -21,6 +21,10 @@ pub struct PrewarmedSandboxConfigVariables {
 pub struct PrewarmedSandboxConfigInput {
     #[cynic(skip_serializing_if = "Option::is_none")]
     pub standby_credential_renewal_contract_version: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
+    pub supports_code_forge_instances: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
+    pub supports_credential_proxy: Option<bool>,
     pub sandbox_id: cynic::Id,
     pub github_credential_contract_version: Option<i32>,
     pub runner_preparation_contract_version: Option<i32>,
@@ -46,9 +50,17 @@ impl PrewarmedSandboxConfig {
         renewal: bool,
     ) -> Result<cynic::Operation<Self, PrewarmedSandboxConfigVariables>, cynic::OperationBuildError>
     {
+        let instances = variables.input.supports_code_forge_instances == Some(true);
+        let credential_proxy = variables.input.supports_credential_proxy == Some(true);
         let mut builder = cynic::OperationBuilder::mutation().with_variables(variables);
         if renewal {
             builder = builder.with_feature_enabled("standby_renewal");
+        }
+        if instances {
+            builder = builder.with_feature_enabled("code_forge_instances");
+        }
+        if credential_proxy {
+            builder = builder.with_feature_enabled("credential_proxy");
         }
         builder.build()
     }
@@ -81,6 +93,8 @@ pub struct PrewarmedSandboxConfiguration {
     pub github_credential_mode: GitHubCredentialMode,
     pub git_credentials: Vec<RestrictedTaskGitCredential>,
     pub managed_secrets: Vec<TaskSecretEntry>,
+    #[cynic(feature = "credential_proxy")]
+    pub credential_proxy_required: Option<bool>,
     pub expires_at: Time,
 }
 

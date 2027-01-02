@@ -14,7 +14,7 @@ use warp_core::channel::ChannelState;
 use warp_core::send_telemetry_from_ctx;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
-use warp_graphql::client::get_user_facing_error_message;
+use warp_graphql::client::{GraphQLError, get_user_facing_error_message};
 use warp_graphql::mutations::create_anonymous_user::{
     AnonymousUserType, CreateAnonymousUserResult,
 };
@@ -68,6 +68,8 @@ pub enum AuthManagerEvent {
     /// event might be triggered instead, but there are some code paths where we don't
     /// refresh the entire user, only their token, which is when this event might be emitted.
     NeedsReauth,
+    /// The server rejected the current non-SSO session with `X-Warp-SSO-Required`.
+    SsoRequired,
     /// The user is anonymous and has attempted to access a login-gated feature or link.
     AttemptedLoginGatedFeature {
         auth_view_variant: AuthViewVariant,
@@ -425,6 +427,7 @@ impl AuthManager {
                 self.complete_authentication(user.clone(), credentials, ctx);
 
                 self.set_needs_reauth(false, ctx);
+                self.set_sso_required(false, ctx);
 
                 // Must be called on the main thread.
                 #[cfg(feature = "crash_reporting")]
@@ -583,9 +586,19 @@ impl AuthManager {
                 ctx.emit(AuthManagerEvent::AuthComplete);
             }
             Err(error) => {
-                match error {
+                match &error {
                     UserAuthenticationError::DeniedAccessToken(_) => {
                         self.set_needs_reauth(true, ctx);
+                    }
+                    UserAuthenticationError::Unexpected(inner)
+                        if inner.chain().any(|cause| {
+                            matches!(
+                                cause.downcast_ref::<GraphQLError>(),
+                                Some(GraphQLError::SsoRequired)
+                            )
+                        }) =>
+                    {
+                        self.set_sso_required(true, ctx);
                     }
                     UserAuthenticationError::UserAccountDisabled(_) => {}
                     UserAuthenticationError::DeviceCodeRequestTimedOut { .. } => {}
@@ -652,6 +665,7 @@ impl AuthManager {
         // completed before this logout, so it can't be replayed against the next session
         // in the same process.
         self.pending_auth_state = None;
+        self.set_sso_required(false, ctx);
         self.set_and_persist(None, None, ctx);
     }
 
@@ -662,6 +676,13 @@ impl AuthManager {
         if became_true {
             send_telemetry_from_ctx!(TelemetryEvent::NeedsReauth, ctx);
             ctx.emit(AuthManagerEvent::NeedsReauth);
+        }
+    }
+
+    /// Sets whether the server rejected the current session with 401 `X-Warp-SSO-Required`.
+    pub fn set_sso_required(&self, sso_required: bool, ctx: &mut ModelContext<Self>) {
+        if self.auth_state.set_sso_required(sso_required) {
+            ctx.emit(AuthManagerEvent::SsoRequired);
         }
     }
 

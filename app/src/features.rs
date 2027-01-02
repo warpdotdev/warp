@@ -371,6 +371,8 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::BackgroundComputerUse,
         #[cfg(feature = "computer_use_mcp")]
         FeatureFlag::ComputerUseMcp,
+        #[cfg(feature = "computer_use_narration")]
+        FeatureFlag::ComputerUseNarration,
         #[cfg(feature = "local_claude_codex_child_harnesses")]
         FeatureFlag::LocalClaudeCodexChildHarnesses,
         #[cfg(feature = "team_api_keys")]
@@ -475,8 +477,6 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::GroupedTabs,
         #[cfg(feature = "pinned_tabs")]
         FeatureFlag::PinnedTabs,
-        #[cfg(feature = "warp_control_cli")]
-        FeatureFlag::WarpControlCli,
         #[cfg(feature = "agent_harness")]
         FeatureFlag::AgentHarness,
         #[cfg(feature = "oz_handoff")]
@@ -559,3 +559,7 @@ fn enabled_features() -> HashSet<FeatureFlag> {
 
     flags
 }
+
+#[cfg(test)]
+#[path = "features_tests.rs"]
+mod tests;

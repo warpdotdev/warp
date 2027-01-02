@@ -1057,16 +1057,15 @@ impl TypedActionView for BillingAndUsagePageView {
                 });
                 ctx.notify();
             }
-            BillingAndUsagePageAction::PurchaseAddonCredits { team_uid } => {
-                if let Some(option) = self
+            BillingAndUsagePageAction::PurchaseUsage => {
+                if let Some(usage_cents) = self
                     .addon_credits_options
                     .get(self.selected_addon_denomination)
+                    .and_then(AddonCreditsOption::purchasable_usage_cents)
                 {
-                    let credits = option.credits;
-                    let team_uid = *team_uid;
                     self.purchase_addon_credits_loading = true;
                     UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
-                        user_workspaces.purchase_addon_credits(team_uid, credits, ctx);
+                        user_workspaces.purchase_usage(usage_cents, ctx);
                     });
                     ctx.notify();
                 }
@@ -1156,9 +1155,7 @@ pub enum BillingAndUsagePageAction {
     },
     RenderMoreUsageEntries,
     SelectTopupDenomination(usize),
-    PurchaseAddonCredits {
-        team_uid: Option<ServerId>,
-    },
+    PurchaseUsage,
     ShowAddOnCreditModal,
     UpdateAutoReloadEnabled {
         team_uid: ServerId,
@@ -2266,8 +2263,12 @@ impl BillingAndUsagePageView {
                     (already_spent_cents + purchase_cost_cents) > monthly_limit_cents
                 });
 
-        let is_buy_button_disabled =
-            purchase_addon_credits_loading || would_exceed_limit || delinquent_due_to_payment_issue;
+        let is_buy_button_disabled = purchase_addon_credits_loading
+            || would_exceed_limit
+            || delinquent_due_to_payment_issue
+            || selected_option
+                .and_then(AddonCreditsOption::purchasable_usage_cents)
+                .is_none();
 
         let button_font_color = is_buy_button_disabled.then_some(
             appearance
@@ -2290,10 +2291,8 @@ impl BillingAndUsagePageView {
                 ..Default::default()
             })
             .build()
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(BillingAndUsagePageAction::PurchaseAddonCredits {
-                    team_uid,
-                });
+            .on_click(|ctx, _, _| {
+                ctx.dispatch_typed_action(BillingAndUsagePageAction::PurchaseUsage);
             });
 
         if is_buy_button_disabled {

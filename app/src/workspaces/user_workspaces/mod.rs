@@ -33,7 +33,7 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::pricing::PricingInfoModel;
 use crate::server::experiments::{ServerExperiment, ServerExperiments, ServerExperimentsEvent};
 use crate::server::server_api::team::TeamClient;
-use crate::server::server_api::workspace::{PurchaseAddonCreditsOutcome, WorkspaceClient};
+use crate::server::server_api::workspace::{PurchaseUsageOutcome, WorkspaceClient};
 #[cfg(test)]
 use crate::server::server_api::{team::MockTeamClient, workspace::MockWorkspaceClient};
 use crate::settings::{
@@ -1356,30 +1356,21 @@ impl UserWorkspaces {
         ctx.notify();
     }
 
-    pub fn purchase_addon_credits(
-        &mut self,
-        team_uid: Option<ServerId>,
-        credits: i32,
-        ctx: &mut ModelContext<Self>,
-    ) {
+    pub fn purchase_usage(&mut self, usage_cents: i32, ctx: &mut ModelContext<Self>) {
         let workspace_client = self.workspace_client.clone();
         let _ = ctx.spawn(
-            async move {
-                workspace_client
-                    .purchase_addon_credits(team_uid, credits)
-                    .await
-            },
-            Self::on_purchase_addon_credits,
+            async move { workspace_client.purchase_usage(usage_cents).await },
+            Self::on_purchase_usage,
         );
     }
 
-    fn on_purchase_addon_credits(
+    fn on_purchase_usage(
         &mut self,
-        result: Result<PurchaseAddonCreditsOutcome>,
+        result: Result<PurchaseUsageOutcome>,
         ctx: &mut ModelContext<Self>,
     ) {
         match result {
-            Ok(PurchaseAddonCreditsOutcome::Completed(result)) => {
+            Ok(PurchaseUsageOutcome::Completed(result)) => {
                 let wrapped = WorkspacesMetadataWithPricing {
                     metadata: *result,
                     pricing_info: None,
@@ -1387,7 +1378,7 @@ impl UserWorkspaces {
                 self.on_workspaces_updated(Ok(wrapped), ctx);
                 ctx.emit(UserWorkspacesEvent::PurchaseAddonCreditsSuccess);
             }
-            Ok(PurchaseAddonCreditsOutcome::CheckoutRequired { checkout_url }) => {
+            Ok(PurchaseUsageOutcome::CheckoutRequired { checkout_url }) => {
                 ctx.emit(UserWorkspacesEvent::PurchaseAddonCreditsCheckoutRequired {
                     checkout_url,
                 });

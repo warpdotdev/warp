@@ -458,6 +458,7 @@ pub(crate) fn permission_floors(
         | AIAgentActionType::InsertCodeReviewComments { .. }
         | AIAgentActionType::RequestComputerUse(_)
         | AIAgentActionType::StartRecording { .. }
+        | AIAgentActionType::Narrate { .. }
         | AIAgentActionType::StopRecording { .. }
         | AIAgentActionType::ReadSkill(_)
         | AIAgentActionType::FetchConversation { .. }

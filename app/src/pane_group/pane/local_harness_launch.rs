@@ -142,7 +142,7 @@ pub(super) fn local_child_task_config(
         .as_deref()
         .and_then(normalize_orchestrator_agent_name);
     match harness {
-        Harness::Oz | Harness::Pi | Harness::Unknown => None,
+        Harness::Oz | Harness::Pi | Harness::Antigravity | Harness::Unknown => None,
         Harness::Claude | Harness::OpenCode | Harness::Gemini | Harness::Codex => {
             Some(AgentConfigSnapshot {
                 name: agent_name,
@@ -248,8 +248,8 @@ pub(super) async fn prepare_local_harness_child_launch(
                 .map_err(|error: AgentDriverError| error.to_string())?;
             build_local_opencode_child_command(&prompt)
         }
-        Harness::Gemini | Harness::Pi => {
-            unreachable!("normalize_local_child_harness filters out Gemini and Pi")
+        Harness::Gemini | Harness::Pi | Harness::Antigravity => {
+            unreachable!("normalize_local_child_harness filters out Gemini, Pi, and Antigravity")
         }
     };
 

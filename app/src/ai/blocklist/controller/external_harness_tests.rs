@@ -21,7 +21,9 @@ use warpui::{App, AppContext};
 use super::*;
 use crate::ai::agent::api::serde_json_to_prost;
 use crate::ai::agent::conversation::{AIConversation, ConversationDriver, ConversationStatus};
-use crate::ai::agent::{AIAgentInput, CancellationReason};
+use crate::ai::agent::{
+    AIAgentInput, AIAgentOutputStatus, CancellationReason, FinishedAIAgentOutput, RenderableAIError,
+};
 use crate::ai::blocklist::controller::ParticipantId;
 use crate::ai::blocklist::{CancellationRoute, QueuedQueryModel};
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
@@ -905,6 +907,43 @@ fn a_tool_call_rewritten_by_a_message_update_is_stored_with_its_new_input() {
                     panic!("expected a CallMcpTool, got {:?}", stored.message);
                 };
                 assert!(call.args.as_ref().unwrap().fields.contains_key("message"));
+            });
+        });
+    });
+}
+
+#[test]
+fn fail_external_harness_turn_records_clean_user_facing_error_without_internal_prefix() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        terminal.update(&mut app, |terminal, ctx| {
+            terminal.ai_controller().update(ctx, |controller, ctx| {
+                let id = controller.bind_native_prompt_conversation(None, ctx);
+                let turn = begin_turn_with_query(controller, id, "hello", ctx);
+                let message = "Provider API usage limit reached for harness 'claude'.";
+                controller.fail_external_harness_turn(
+                    &turn.stream_id,
+                    RenderableAIError::ProviderUsageLimit {
+                        message: message.to_owned(),
+                    },
+                    ctx,
+                );
+                assert_eq!(status(ctx, id), ConversationStatus::Error);
+                let conversation = BlocklistAIHistoryModel::as_ref(ctx)
+                    .conversation(&id)
+                    .unwrap();
+                let last_error = conversation
+                    .latest_exchange()
+                    .and_then(|exchange| match &exchange.output_status {
+                        AIAgentOutputStatus::Finished {
+                            finished_output: FinishedAIAgentOutput::Error { error, .. },
+                        } => Some(error.to_string()),
+                        _ => None,
+                    })
+                    .expect("expected finished error exchange");
+                assert_eq!(last_error, message);
+                assert!(!last_error.contains("Response stream finished unexpectedly"));
             });
         });
     });

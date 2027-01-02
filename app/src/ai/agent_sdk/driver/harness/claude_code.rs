@@ -33,7 +33,7 @@ use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_block,
 };
 use super::json_utils::{read_json_file_or_default, write_json_file};
-use super::skill_dirs_publish::HarnessSupportSkills;
+use super::skill_dirs_publish::{BundledHarnessSkillExclusions, HarnessSupportSkills};
 use super::transcript_persistence::{
     UploadedTranscriptUsage, capture_transcript_with_retry, upload_captured_transcript,
 };
@@ -161,6 +161,7 @@ impl ThirdPartyHarness for ClaudeHarness {
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
         factory_repository_contract: bool,
+        _bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
@@ -1066,6 +1067,16 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<Gatewa
         "CLAUDE_CODE_USE_FOUNDRY",
     ] {
         env.insert(name.into(), "".into());
+    }
+    if let Some(config) = &gateway.model_configuration {
+        env.insert(
+            "CLAUDE_CODE_MAX_CONTEXT_TOKENS".into(),
+            config.context_window.to_string().into(),
+        );
+        env.insert(
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS".into(),
+            config.max_output_tokens.to_string().into(),
+        );
     }
     env.insert("ANTHROPIC_BASE_URL".into(), gateway.base_url()?.into());
     env.insert("ANTHROPIC_API_KEY".into(), gateway.api_key().into());

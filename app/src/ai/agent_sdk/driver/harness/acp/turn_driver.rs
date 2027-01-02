@@ -29,6 +29,7 @@ use futures::{FutureExt, StreamExt, future, pin_mut, select, select_biased};
 use parking_lot::Mutex;
 use session_sharing_protocol::common::ParticipantId;
 use warp_cli::agent::Harness;
+use warp_harness_usage::AntigravityUsageAccumulator;
 use warp_multi_agent_api::ClientAction;
 use warp_multi_agent_api::response_event::{StreamFinished, stream_finished};
 use warpui::r#async::Timer;
@@ -37,12 +38,17 @@ use super::super::{SavePoint, pi};
 use super::attachments::AttachmentResolver;
 use super::connection::{AcpConnection, Arrival, InboundNotification, Notifications, RpcError};
 use super::mapping::{AcpTurnMapper, TurnEvent};
+use super::model_config::active_model;
 use super::protocol::{
     self, CancelParams, ContentBlock, PromptParams, PromptResponse, SessionUpdate,
     SessionUpdateParams, SteeringIdleBehavior, SteeringMeta, SteeringOptions, SteeringOutcome,
     SteeringParams, SteeringResponse, StopReason,
 };
-use super::turn_failure::{PromptErrorReading, classify_turn_failure, read_prompt_error};
+use super::turn_failure::{
+    PromptErrorReading, classify_turn_failure, classify_user_facing_turn_error, read_prompt_error,
+};
+use crate::ai::agent::RenderableAIError;
+use crate::ai::agent_sdk::driver::AgentDriverError;
 use crate::ai::agent_sdk::setup_observability::{
     AcpActionEvent, SetupClientEventReporter, SetupTimestamp,
 };
@@ -54,6 +60,8 @@ use crate::ai::blocklist::{
 
 /// Follow-up cancellation grace period, and the hard bound for an explicit interrupt.
 pub(super) const STEER_CANCEL_DEADLINE: Duration = Duration::from_secs(15);
+
+pub(super) const ACP_PROGRESS_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// Maximum follow-up cancellation attempts, including the initial attempt.
 const MAX_FOLLOW_UP_CANCEL_ATTEMPTS: usize = 3;
@@ -100,6 +108,8 @@ pub(super) trait TurnHost: Send + Sync {
         stream_id: ResponseStreamId,
         finished: StreamFinished,
     ) -> Result<()>;
+    /// Ends the stream of a turn that failed with a recognized user-facing error.
+    async fn fail_turn(&self, stream_id: ResponseStreamId, error: RenderableAIError);
     /// Ends the stream of a turn the agent cancelled; `by` decides what the conversation's
     /// status becomes.
     async fn cancel_turn(&self, stream_id: ResponseStreamId, by: TurnCancellation);
@@ -170,6 +180,7 @@ pub(super) struct TurnState {
     settling: AtomicBool,
     /// A `session/prompt` is outstanding.
     in_turn: AtomicBool,
+    progress_timed_out: AtomicBool,
     changed: Event,
 }
 
@@ -180,6 +191,10 @@ impl TurnState {
 
     pub(super) fn is_in_turn(&self) -> bool {
         self.in_turn.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn progress_timed_out(&self) -> bool {
+        self.progress_timed_out.load(Ordering::SeqCst)
     }
 
     fn set_settling(&self, settling: bool) {
@@ -372,6 +387,7 @@ enum Wake<T> {
     /// The answer to a steer whose turn ended before it came.
     LateSteer(SteerAnswer),
     Deadline,
+    ProgressDeadline,
     Retry,
 }
 
@@ -435,6 +451,7 @@ pub(super) struct TurnDriver {
     pub state: Arc<TurnState>,
     /// Which agent is on the other end, for the conventions only its adapter follows.
     pub harness: Harness,
+    pub watch_progress: bool,
     /// The currently open request stream.
     pub turn: ExternalHarnessTurn,
     pub session_id: String,
@@ -469,6 +486,7 @@ pub(super) struct TurnDriver {
     /// once [`Self::steer_settle_deadline`] passed; the answers are read only so a late
     /// `injected` is recognised, and never echoed or sent again.
     pub late_steers: Mutex<FuturesUnordered<SteerFuture>>,
+    pub antigravity_usage: Option<Arc<Mutex<AntigravityUsageAccumulator>>>,
 }
 
 impl TurnDriver {
@@ -507,8 +525,10 @@ impl TurnDriver {
             self.run_turn(mapper, PromptInput::Initial).await
         };
 
-        log::info!("ACP turn finished; accepting follow-ups until the driver ends the run");
-        loop {
+        if !self.state.progress_timed_out() {
+            log::info!("ACP turn finished; accepting follow-ups until the driver ends the run");
+        }
+        while !self.state.progress_timed_out() {
             if !self.pending_follow_ups().is_empty() {
                 let interrupted = matches!(turn_result, Ok(TurnOutcome::Cancelled));
                 turn_result = self.run_follow_ups(mapper, interrupted).await;
@@ -542,7 +562,11 @@ impl TurnDriver {
                 // The agent closed its side, typically because the driver closed ours.
                 Wake::Notification(Err(_)) => break,
                 Wake::LateSteer((_, result)) => self.note_late_steer(result),
-                Wake::Response(()) | Wake::Steer(_) | Wake::Deadline | Wake::Retry => {
+                Wake::Response(())
+                | Wake::Steer(_)
+                | Wake::Deadline
+                | Wake::ProgressDeadline
+                | Wake::Retry => {
                     unreachable!()
                 }
             }
@@ -690,6 +714,7 @@ impl TurnDriver {
         };
         let (outcome, is_error) = match &turn_result {
             Ok(outcome) => (outcome.metric_label(), false),
+            Err(_) if self.state.progress_timed_out() => ("error_progress_timeout", true),
             Err(error) => {
                 let failure =
                     classify_turn_failure(self.harness, error, self.notifications.is_closed());
@@ -706,7 +731,8 @@ impl TurnDriver {
         }
         // The settling flag must be accurate before the status change that ends the turn is
         // emitted, since that is what gates the driver's idle exit.
-        let has_follow_ups = !self.pending_follow_ups().is_empty();
+        let has_follow_ups =
+            !self.state.progress_timed_out() && !self.pending_follow_ups().is_empty();
         self.state.set_settling(has_follow_ups);
         let stream_id = self.turn.stream_id.clone();
         match &turn_result {
@@ -727,16 +753,22 @@ impl TurnDriver {
                     .await;
             }
             Err(error) => {
-                log::error!("ACP turn failed: {error:#}");
-                let finished = StreamFinished {
-                    reason: Some(stream_finished::Reason::InternalError(
-                        stream_finished::InternalError {
-                            message: format!("{error:#}"),
-                        },
-                    )),
-                    ..Default::default()
-                };
-                self.finish_turn(stream_id, finished).await;
+                if let Some(renderable_error) = classify_user_facing_turn_error(self.harness, error)
+                {
+                    log::warn!("ACP turn failed with user-facing error: {error:#}");
+                    self.host.fail_turn(stream_id, renderable_error).await;
+                } else {
+                    log::error!("ACP turn failed: {error:#}");
+                    let finished = StreamFinished {
+                        reason: Some(stream_finished::Reason::InternalError(
+                            stream_finished::InternalError {
+                                message: format!("{error:#}"),
+                            },
+                        )),
+                        ..Default::default()
+                    };
+                    self.finish_turn(stream_id, finished).await;
+                }
             }
         }
         self.request_save().await;
@@ -795,6 +827,9 @@ impl TurnDriver {
         initial: bool,
     ) -> Result<TurnOutcome> {
         let connection = self.connection.clone();
+        if let Some(usage) = &self.antigravity_usage {
+            usage.lock().begin_turn();
+        }
         self.host.on_prompt_submitted().await;
         // Flushing orders our cancel after the prompt, but ACP has no registration acknowledgement.
         let prompt_fut = connection
@@ -813,12 +848,18 @@ impl TurnDriver {
         pin_mut!(prompt_fut);
         let mut cancel = CancelState::none();
         let mut steer_fut = self.steer_held_overflow().await;
+        let mut progress_deadline = if self.watch_progress {
+            (self.timer_factory)(ACP_PROGRESS_TIMEOUT)
+        } else {
+            no_deadline()
+        };
         loop {
             let cancels = self.cancels.as_ref();
             let follow_ups = self.follow_ups.as_ref();
             let notifications = &self.notifications;
             let late_steers = &self.late_steers;
             let mut deadline = &mut cancel.deadline;
+            let mut progress_deadline_fut = &mut progress_deadline;
             let retries = &mut cancel.retries;
             let wake = select_biased! {
                 response = prompt_fut => Wake::Response(response),
@@ -833,6 +874,7 @@ impl TurnDriver {
                     }
                 }.fuse() => Wake::Retry,
                 result = next_late_steer(late_steers).fuse() => Wake::LateSteer(result),
+                _ = progress_deadline_fut => Wake::ProgressDeadline,
                 input = async {
                     select! {
                         follow_up = recv_or_pending(follow_ups).fuse() => {
@@ -844,9 +886,10 @@ impl TurnDriver {
                     }
                 }.fuse() => input,
             };
+            let mut made_progress = false;
             match wake {
                 Wake::Notification(Ok(notification)) => {
-                    self.handle_notification(mapper, notification).await?;
+                    made_progress = self.handle_notification(mapper, notification).await?;
                 }
                 // The agent closed its stdout; the pending prompt resolves with the error.
                 Wake::Notification(Err(_)) => {
@@ -901,6 +944,7 @@ impl TurnDriver {
                 Wake::FollowUp(Err(_)) => self.follow_ups = None,
                 Wake::Cancel(Ok(ExternalHarnessCancel)) => {
                     if cancel.by != Some(TurnCancellation::Interrupt) {
+                        progress_deadline = no_deadline();
                         self.begin_interrupt(&mut cancel).await?;
                     }
                 }
@@ -915,6 +959,7 @@ impl TurnDriver {
                     match verdict {
                         SteerVerdict::Injected => {
                             self.steer_taken(mapper, steer).await?;
+                            made_progress = true;
                             // Nothing joins a turn that is being cancelled: what is still
                             // waiting goes out as the next turn instead.
                             if cancel.by.is_none() {
@@ -965,7 +1010,25 @@ impl TurnDriver {
                     }
                     None => unreachable!(),
                 },
+                Wake::ProgressDeadline => {
+                    self.state.progress_timed_out.store(true, Ordering::SeqCst);
+                    return Err(AgentDriverError::AcpTurnTimedOut {
+                        harness: self.harness,
+                        timeout: ACP_PROGRESS_TIMEOUT,
+                    }
+                    .into());
+                }
                 Wake::Retry => self.start_cancel(&mut cancel).await?,
+            }
+            if made_progress
+                && self.watch_progress
+                && cancel.by != Some(TurnCancellation::Interrupt)
+            {
+                progress_deadline = if mapper.has_unfinished_tool_calls() {
+                    no_deadline()
+                } else {
+                    (self.timer_factory)(ACP_PROGRESS_TIMEOUT)
+                };
             }
         }
         let (_, response) = prompt_fut.await;
@@ -1360,30 +1423,62 @@ impl TurnDriver {
         &mut self,
         mapper: &mut AcpTurnMapper,
         notification: InboundNotification,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if notification.method != protocol::METHOD_SESSION_UPDATE {
             log::debug!("Ignoring ACP notification {}", notification.method);
-            return Ok(());
+            return Ok(false);
         }
         let params: SessionUpdateParams = match serde_json::from_value(notification.params) {
             Ok(params) => params,
             Err(error) => {
                 log::warn!("Ignoring unparseable ACP session/update: {error}");
-                return Ok(());
+                return Ok(false);
             }
         };
-        if let SessionUpdate::AgentMessageChunk { content, meta, .. } = &params.update {
-            if self.suppressed_startup_message.as_deref() == Some(content.as_text().trim()) {
-                self.suppressed_startup_message = None;
-                return Ok(());
+        match &params.update {
+            SessionUpdate::AgentMessageChunk { content, meta, .. } => {
+                if self.suppressed_startup_message.as_deref() == Some(content.as_text().trim()) {
+                    self.suppressed_startup_message = None;
+                    return Ok(false);
+                }
+                if self.harness == Harness::Pi && pi::is_notification(meta) {
+                    log::debug!("Dropping a Pi extension notification streamed as agent output");
+                    return Ok(false);
+                }
             }
-            if self.harness == Harness::Pi && pi::is_notification(meta) {
-                log::debug!("Dropping a Pi extension notification streamed as agent output");
-                return Ok(());
+            SessionUpdate::ConfigOptionUpdate { config_options } => {
+                if let Some(usage) = &self.antigravity_usage
+                    && let Some(model) = active_model(config_options)
+                {
+                    usage.lock().set_active_model(Some(model));
+                }
             }
+            SessionUpdate::UsageUpdate { used, size, meta } => {
+                log::trace!("ACP usage_update: used={used:?} size={size:?}");
+                if self.harness == Harness::Antigravity
+                    && let Some(usage) = &self.antigravity_usage
+                {
+                    match protocol::antigravity_turn_usage(meta) {
+                        Ok(Some(turn_usage)) => usage.lock().observe_update(turn_usage.into()),
+                        Ok(None) => {}
+                        Err(error) => {
+                            log::warn!("Ignoring malformed Antigravity turnUsage: {error}");
+                            usage.lock().record_invalid_update();
+                        }
+                    }
+                }
+            }
+            SessionUpdate::UserMessageChunk {}
+            | SessionUpdate::AgentThoughtChunk { .. }
+            | SessionUpdate::ToolCall { .. }
+            | SessionUpdate::ToolCallUpdate { .. }
+            | SessionUpdate::Plan { .. }
+            | SessionUpdate::Unsupported => {}
         }
         let events = mapper.map_update(params.update);
-        self.apply_events(mapper, events).await
+        let made_progress = !events.is_empty();
+        self.apply_events(mapper, events).await?;
+        Ok(made_progress)
     }
 
     async fn apply_events(

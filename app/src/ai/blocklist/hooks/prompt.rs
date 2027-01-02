@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ai::hooks::{
     HookBoundary, HookDispatcher, HookEnvelope, HookMessenger, HookNotice, HookNoticeKind,
-    HookVerdict, MergedEffects, PromptAttachment, PromptAttachmentKind, PromptProvenance,
-    RegistrySnapshot,
+    HookTurnId, HookVerdict, MergedEffects, PromptAttachment, PromptAttachmentKind,
+    PromptProvenance, RegistrySnapshot,
 };
 use ai::llm_id::LLMId;
 use ai_types::AIConversationId;
@@ -38,6 +38,32 @@ pub(crate) struct SubmittedPrompt {
     pub text: String,
     pub attachments: Vec<PromptAttachment>,
     pub provenance: PromptProvenance,
+    pub deferred_turn: Option<DeferredTurn>,
+}
+
+/// Reserves a prompt's turn ID without replacing the turn whose work is still running.
+#[derive(Clone, Copy)]
+pub(crate) struct DeferredTurn {
+    id: HookTurnId,
+    starts_chain: bool,
+}
+
+impl DeferredTurn {
+    pub(crate) fn new(provenance: &PromptProvenance) -> Self {
+        Self {
+            id: HookTurnId::new(),
+            starts_chain: matches!(provenance, PromptProvenance::User),
+        }
+    }
+
+    pub(crate) fn activate(self, conversation_id: AIConversationId, ctx: &mut AppContext) {
+        HookRuntime::handle(ctx).update(ctx, |runtime, _| {
+            runtime.turn_ids.insert(conversation_id, self.id);
+            if self.starts_chain {
+                runtime.turn_stops.start_chain(conversation_id);
+            }
+        });
+    }
 }
 
 /// The files that go to the model with `input`: the files the person attached (or, for a run's
@@ -229,15 +255,20 @@ pub(crate) fn prepare_turn(
         return TurnPreparation::Ready;
     };
     let runtime = HookRuntime::handle(ctx);
-    let starts_chain = prompt
+    if prompt
         .as_ref()
-        .is_some_and(|prompt| prompt.provenance == PromptProvenance::User);
-    runtime.update(ctx, |runtime, _| {
-        runtime.start_turn(conversation_id);
-        if starts_chain {
-            runtime.turn_stops.start_chain(conversation_id);
-        }
-    });
+        .is_none_or(|prompt| prompt.deferred_turn.is_none())
+    {
+        let starts_chain = prompt
+            .as_ref()
+            .is_some_and(|prompt| prompt.provenance == PromptProvenance::User);
+        runtime.update(ctx, |runtime, _| {
+            runtime.start_turn(conversation_id);
+            if starts_chain {
+                runtime.turn_stops.start_chain(conversation_id);
+            }
+        });
+    }
 
     let dispatch = prompt
         .filter(|_| owns_turn_lifecycle(conversation_id, ctx))
@@ -288,13 +319,16 @@ fn prompt_dispatch(
         return None;
     }
     let site = EnvelopeSite::before_request(conversation_id, model_id, active_session);
-    let envelope = envelope_for_prompt_submit(
+    let mut envelope = envelope_for_prompt_submit(
         prompt.text,
         prompt.attachments,
         prompt.provenance,
         &site,
         ctx,
     );
+    if let Some(turn) = prompt.deferred_turn {
+        envelope.turn_id = Some(turn.id);
+    }
     longest_matching_timeout(&snapshot, &envelope)?;
     let runtime = runtime.as_ref(ctx);
     Some(PromptDispatch {
@@ -377,10 +411,18 @@ pub(crate) fn finish_turn_preparation(
     decision: &PromptDecision,
     ctx: &mut AppContext,
 ) -> PromptOutcome {
-    let send = matches!(decision, PromptDecision::Proceed(_));
+    let send = matches!(
+        decision,
+        PromptDecision::Proceed(ticket) if !ticket.0.load(Ordering::Acquire)
+    );
+    let halted = matches!(
+        decision,
+        PromptDecision::Halted { ticket, .. } if !ticket.0.load(Ordering::Acquire)
+    );
     if !HookRuntime::is_installed(ctx) {
         return PromptOutcome {
             send,
+            halted,
             owes_earlier_turn: false,
         };
     }
@@ -396,6 +438,7 @@ pub(crate) fn finish_turn_preparation(
             && runtime.turn_stops.take_deferred(conversation_id);
         PromptOutcome {
             send,
+            halted,
             owes_earlier_turn,
         }
     })
@@ -406,6 +449,8 @@ pub(crate) fn finish_turn_preparation(
 pub(crate) struct PromptOutcome {
     /// Whether the prompt goes out.
     pub send: bool,
+    /// A hook rejected the prompt before it was cancelled or replaced.
+    pub halted: bool,
     /// An earlier turn's stop hooks finished while this prompt waited, and left that turn's
     /// finalization to it. If the prompt does not go out after all, the controller finishes
     /// that turn.

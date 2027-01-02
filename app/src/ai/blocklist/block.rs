@@ -2021,6 +2021,7 @@ impl AIBlock {
             matches!(
                 &action.action,
                 AIAgentActionType::StartRecording { .. }
+                    | AIAgentActionType::Narrate { .. }
                     | AIAgentActionType::StopRecording { .. }
                     | AIAgentActionType::UseComputer(_)
             )

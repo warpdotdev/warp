@@ -1,7 +1,39 @@
-use cynic::QueryBuilder;
-
 use super::*;
 use crate::request_context::{ClientContext, OsContext};
+
+fn variables(version: i32) -> RestrictedTaskGitCredentialsVariables {
+    RestrictedTaskGitCredentialsVariables {
+        input: RestrictedTaskGitCredentialsInput {
+            task_id: cynic::Id::new("task"),
+            workload_token: "test-workload".into(),
+            accepts_partial_refresh: Some(true),
+            use_factory_repositories: Some(true),
+            github_credential_contract_version: Some(version),
+            supports_code_forge_instances: (version == 2).then_some(true),
+            providers: None,
+        },
+        request_context: RequestContext {
+            client_context: ClientContext { version: None },
+            os_context: OsContext {
+                category: None,
+                linux_kernel_version: None,
+                name: None,
+                version: None,
+            },
+        },
+    }
+}
+
+#[test]
+fn per_host_contract_requests_modes_and_removals() {
+    let operation = RestrictedTaskGitCredentials::build_with_capabilities(variables(2)).unwrap();
+    let variables = serde_json::to_value(&operation.variables).unwrap();
+    assert_eq!(variables["input"]["githubCredentialContractVersion"], 2);
+    assert_eq!(variables["input"]["supportsCodeForgeInstances"], true);
+    assert_eq!(operation.query.matches("githubCredentialMode").count(), 2);
+    assert!(operation.query.contains("codeForge"));
+    assert!(operation.query.contains("removedHosts"));
+}
 
 #[test]
 fn provider_selection_is_optional_without_changing_the_restricted_query() {
@@ -12,27 +44,18 @@ fn provider_selection_is_optional_without_changing_the_restricted_query() {
             TaskGitCredentialProvider::AzureDevops,
         ]),
     ] {
-        let operation =
-            RestrictedTaskGitCredentials::build(RestrictedTaskGitCredentialsVariables {
-                input: RestrictedTaskGitCredentialsInput {
-                    task_id: cynic::Id::new("task"),
-                    workload_token: "test-workload".into(),
-                    accepts_partial_refresh: Some(true),
-                    use_factory_repositories: Some(true),
-                    github_credential_contract_version: Some(1),
-                    providers: providers.clone(),
-                },
-                request_context: RequestContext {
-                    client_context: ClientContext { version: None },
-                    os_context: OsContext {
-                        category: None,
-                        linux_kernel_version: None,
-                        name: None,
-                        version: None,
-                    },
-                },
-            });
+        let mut request = variables(1);
+        request.input.providers = providers.clone();
+        let operation = RestrictedTaskGitCredentials::build_with_capabilities(request).unwrap();
         let variables = serde_json::to_value(&operation.variables).unwrap();
+        assert!(
+            variables["input"]
+                .get("supportsCodeForgeInstances")
+                .is_none()
+        );
+        assert_eq!(operation.query.matches("githubCredentialMode").count(), 1);
+        assert!(!operation.query.contains("codeForge"));
+        assert!(!operation.query.contains("removedHosts"));
         if providers.is_some() {
             assert_eq!(
                 variables["input"]["providers"],

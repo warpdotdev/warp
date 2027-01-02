@@ -356,26 +356,34 @@ pub async fn spawn_server(
                 None => configured_headers.clone(),
             };
             match transport {
-                // TODO: these need headers also?
-                Ok(Transport::Http(Some(client), protocol)) => {
+                Ok(Transport::Http(Some(mut client), protocol)) => {
                     is_authenticated_transport = true;
 
                     logger.log("[info] MCP: Using Streaming HTTP transport".to_string());
-                    let transport = rmcp::transport::StreamableHttpClientTransport::with_client(
-                        client,
-                        rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(
-                            sse_server.url.clone(),
-                        ),
-                    );
-                    let transport = TransportLoggingWrapper {
-                        transport,
-                        logger: logger.clone(),
-                    };
-                    Ok(make_client_info()
-                        .with_protocol_version(protocol.version.clone())
-                        .into_dyn()
-                        .serve_with_lifecycle(transport, protocol.lifecycle())
-                        .await?)
+                    if let Some(refreshable_headers) = refreshable_headers {
+                        // Exclude refreshable/sourced headers from the inner client's static
+                        // default headers so each request sends only the current values.
+                        client.http_client = build_client_with_headers(
+                            &refreshable_headers.excluded_from(&configured_headers),
+                        )?;
+                        let client = RefreshableHeaderClient::new(client, refreshable_headers)
+                            .without_authorization();
+                        let transport = rmcp::transport::StreamableHttpClientTransport::with_client(
+                            client,
+                            rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(
+                                sse_server.url.clone(),
+                            ),
+                        );
+                        serve_streamable_http(transport, &protocol, &logger).await
+                    } else {
+                        let transport = rmcp::transport::StreamableHttpClientTransport::with_client(
+                            client,
+                            rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(
+                                sse_server.url.clone(),
+                            ),
+                        );
+                        serve_streamable_http(transport, &protocol, &logger).await
+                    }
                 }
                 Ok(Transport::Http(None, protocol)) => {
                     logger.log("[info] MCP: Using Streaming HTTP transport".to_string());
@@ -403,9 +411,12 @@ pub async fn spawn_server(
                         serve_streamable_http(transport, &protocol, &logger).await
                     }
                 }
-                Ok(Transport::Sse(Some(client))) => {
+                Ok(Transport::Sse(Some(mut client))) => {
                     is_authenticated_transport = true;
 
+                    if refreshable_headers.is_some() {
+                        client.http_client = build_client_with_headers(&headers)?;
+                    }
                     logger.log("[info] MCP: Using (legacy) SSE transport (due to preflight failing with a 404)".to_string());
                     let transport = crate::sse_transport::SseClientTransport::start_with_client(
                         client,
@@ -594,7 +605,11 @@ async fn determine_transport(
                 }
             };
 
-            let preflight = negotiate_protocol(url, headers, Some(&client)).await?;
+            let headers = match refreshable_headers {
+                Some(refreshable_headers) => refreshable_headers.applied_to(configured_headers).0,
+                None => configured_headers.clone(),
+            };
+            let preflight = negotiate_protocol(url, &headers, Some(&client)).await?;
             match preflight.status {
                 StatusCode::OK => {
                     emit_authenticated_notification().await;

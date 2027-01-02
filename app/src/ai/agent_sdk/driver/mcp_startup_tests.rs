@@ -26,21 +26,22 @@ use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };
-use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_graphql::response_context::ResponseContext;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::credentials::Credentials;
 use warp_server_client::base_client::{AMBIENT_WORKLOAD_TOKEN_HEADER, CLOUD_AGENT_ID_HEADER};
+use warp_terminal::shell::ShellType;
 use warpui::r#async::{FutureExt as _, Timer};
 use warpui::{App, ModelContext, ModelHandle, SingletonEntity as _};
 
 use super::{
     AgentDriver, AgentDriverError, McpStartupMode, ResolvedMcpSpecs, attach_builtin_mcp_servers,
     attach_computer_use_mcp, computer_use_mcp_env, computer_use_mcp_server,
-    start_task_and_profile_mcp_servers,
+    harness_hosts_computer_use_mcp, start_task_and_profile_mcp_servers,
 };
 use crate::ai::agent_sdk::driver::environment::WorkspaceConfiguration;
+use crate::ai::agent_sdk::driver::git_credentials::RunGitHubCredentialMode;
 use crate::ai::agent_sdk::driver::harness::{HarnessKind, ResolvedMCPServers};
 use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentRunPrompt, Task};
@@ -380,7 +381,7 @@ fn restricted_standby_does_not_resolve_task_bound_github_mcp() {
         initialize_app_for_terminal_view(&mut app);
         let driver = setup_agent_driver(&mut app);
         let foreground = driver.update(&mut app, |driver, ctx| {
-            driver.github_credential_mode = GitHubCredentialMode::RestrictedInstallation;
+            driver.github_credential_mode = RunGitHubCredentialMode::RestrictedInstallation;
             ctx.spawner()
         });
         let setup_events = driver.update(&mut app, |_, ctx| noop_setup_events(ctx));
@@ -396,6 +397,32 @@ fn restricted_standby_does_not_resolve_task_bound_github_mcp() {
         )
         .await
         .unwrap();
+    });
+}
+
+#[test]
+#[serial_test::serial]
+fn per_host_run_rejects_missing_managed_github_mcp() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let driver = setup_agent_driver(&mut app);
+        let foreground = driver.update(&mut app, |driver, ctx| {
+            driver.github_credential_mode = RunGitHubCredentialMode::RestrictedPerHost;
+            ctx.spawner()
+        });
+        let resolved = AgentDriver::resolve_mcp_specs_to_json(
+            &[MCPSpec::Json(
+                r#"{"github":{"command":"custom-github"}}"#.to_owned(),
+            )],
+            Arc::new(HashMap::new()),
+            Arc::new(MockManagedMcpClient::new()),
+            &foreground,
+        )
+        .await;
+        assert!(matches!(
+            resolved,
+            Err(AgentDriverError::MCPStartupFailed { .. })
+        ));
     });
 }
 
@@ -1684,6 +1711,10 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
             "task/config and profile MCP servers must remain stopped while environment setup is pending"
         );
         let session_info = SessionInfo::new_for_test();
+        let ci_cleanup = match session_info.shell.shell_type() {
+            ShellType::PowerShell => "Remove-Item Env:CI",
+            ShellType::Bash | ShellType::Zsh | ShellType::Fish => "unset CI",
+        };
         let session_id = session_info.session_id;
         terminal_view.update(&mut app, |terminal, ctx| {
             terminal
@@ -1744,7 +1775,7 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
             executed_commands.push(executed_command);
             if executed_commands
                 .last()
-                .is_some_and(|command| command == "unset CI")
+                .is_some_and(|command| command == ci_cleanup)
             {
                 break;
             }
@@ -2361,11 +2392,13 @@ fn computer_use_server_on(harness: Harness, model_id: Option<&str>) -> Option<JS
 
 #[test]
 fn computer_use_mcp_server_matches_the_harness_model_family() {
-    // Claude Code and Codex each run one family of models, whichever model the run names.
+    // Claude Code, Codex, and Antigravity each use one model family, whichever model the run names.
     for (harness, model_id, model_family) in [
         (Harness::Claude, "openai/gpt-5", "anthropic"),
         (Harness::Codex, "anthropic/claude-sonnet-4", "openai"),
+        (Harness::Antigravity, "google/gemini-2.5-pro", "anthropic"),
     ] {
+        assert!(harness_hosts_computer_use_mcp(harness), "{harness}");
         let server =
             computer_use_server_on(harness, Some(model_id)).expect("harness takes MCP servers");
         let (command, args, _) = stdio_server(&server);
@@ -2378,6 +2411,7 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
         Harness::OpenCode,
         Harness::Unknown,
     ] {
+        assert!(!harness_hosts_computer_use_mcp(harness), "{harness}");
         assert!(computer_use_server(harness).is_none(), "{harness}");
     }
 }

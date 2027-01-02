@@ -743,14 +743,17 @@ impl BlocklistAIController {
             return false;
         }
         let history = BlocklistAIHistoryModel::as_ref(ctx);
+        let orchestration_events = OrchestrationEventService::as_ref(ctx);
         self.native_prompt_conversation_id
             .or_else(|| history.active_conversation_id(self.terminal_surface_id))
-            .and_then(|id| history.conversation(&id))
-            .is_some_and(|conversation| {
-                conversation.status().is_cancelled()
-                    && !conversation
-                        .task_sync_mode()
-                        .suppresses_task_lifecycle_updates()
+            .is_some_and(|id| {
+                orchestration_events.is_conversation_exiting(id)
+                    || history.conversation(&id).is_some_and(|conversation| {
+                        conversation.status().is_cancelled()
+                            && !conversation
+                                .task_sync_mode()
+                                .suppresses_task_lifecycle_updates()
+                    })
             })
     }
 

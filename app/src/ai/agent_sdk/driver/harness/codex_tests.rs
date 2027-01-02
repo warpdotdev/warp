@@ -233,9 +233,10 @@ fn prepare_codex_environment_config_honors_codex_home() {
     )]);
 
     let model_config = harness_model_config("gpt-5.5", None);
+    let role_prompt = "# Project Coordinator\nTrack work items and relay decisions.";
     let result = prepare_codex_environment_config(
         &working_dir,
-        Some("system prompt"),
+        Some(role_prompt),
         &resolved,
         &HashMap::new(),
         &ResolvedMCPServers::default(),
@@ -260,7 +261,7 @@ fn prepare_codex_environment_config_honors_codex_home() {
     result.unwrap();
     assert_eq!(
         fs::read_to_string(codex_home.join(CODEX_AGENTS_OVERRIDE_FILE_NAME)).unwrap(),
-        "system prompt"
+        role_prompt
     );
     let auth: Value =
         serde_json::from_slice(&fs::read(codex_home.join(CODEX_AUTH_FILE_NAME)).unwrap()).unwrap();

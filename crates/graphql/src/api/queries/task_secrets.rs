@@ -111,12 +111,14 @@ impl std::fmt::Debug for ManagedSecretLlmProviderApiKeyValue {
 
 #[derive(cynic::QueryFragment)]
 pub struct TaskGatewayConfiguration {
+    pub reasoning_effort: Option<String>,
     pub version: i32,
     pub model_id: String,
     pub protocol: String,
     pub base_url: String,
     pub model: String,
     pub credential: TaskGatewayCredential,
+    pub model_configuration: Option<TaskGatewayModelConfiguration>,
 }
 impl std::fmt::Debug for TaskGatewayConfiguration {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -128,4 +130,11 @@ pub struct TaskGatewayCredential {
     #[cynic(rename = "type")]
     pub credential_type: String,
     pub api_key: String,
+}
+
+#[derive(cynic::QueryFragment)]
+pub struct TaskGatewayModelConfiguration {
+    pub context_window: i32,
+    pub max_output_tokens: i32,
+    pub vision: bool,
 }

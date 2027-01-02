@@ -36,7 +36,7 @@ use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_block,
 };
 use super::json_utils::read_json_file_or_default;
-use super::skill_dirs_publish::HarnessSupportSkills;
+use super::skill_dirs_publish::{BundledHarnessSkillExclusions, HarnessSupportSkills};
 use super::transcript_persistence::{
     UploadedTranscriptUsage, capture_transcript_with_retry, upload_captured_transcript,
 };
@@ -143,6 +143,7 @@ impl ThirdPartyHarness for CodexHarness {
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
         factory_repository_contract: bool,
+        _bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
@@ -1155,6 +1156,8 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<Gatewa
         matches!(gateway.protocol, GatewayProtocol::OpenAiResponses),
         "Codex gateway requires the Responses protocol"
     );
+    // Raising Codex's unknown-model context cap requires a catalog entry that replaces its instructions.
+    // Keep its native defaults so gateway metadata does not require shipping a system prompt.
     let key_env = "WARP_CODEX_GATEWAY_API_KEY";
     let config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
     Ok(GatewayLaunchConfig {

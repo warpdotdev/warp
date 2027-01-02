@@ -37,7 +37,7 @@ use warpui::r#async::FutureExt as _;
 use websocket::WebsocketMessage as _;
 
 use super::ServerApi;
-use super::ai::TaskGitCredentialsError;
+use super::ai::{TaskGitCredentialsError, is_unknown_code_forge_schema_error};
 use crate::ChannelState;
 
 /// Bounds each complete request, including credential lookup and response decoding.
@@ -124,6 +124,10 @@ fn control_request(
             .headers_mut()
             .insert(http::HeaderName::from_bytes(name.as_bytes())?, value);
     }
+    request.headers_mut().insert(
+        "x-warp-supports-hosted-skill-references",
+        HeaderValue::from_static("true"),
+    );
     Ok(request)
 }
 
@@ -180,6 +184,7 @@ pub struct PrewarmedSandboxConfiguration {
     pub git_credentials: Vec<RestrictedTaskGitCredential>,
     /// Supplies secret values for the terminal environment and MCP configuration.
     pub managed_secrets: HashMap<String, ManagedSecretValue>,
+    pub credential_proxy_required: bool,
     /// Sets the server deadline that the standby process must exit before.
     pub expires_at: DateTime<Utc>,
 }
@@ -206,7 +211,7 @@ impl TryFrom<GraphqlConfiguration> for PrewarmedSandboxConfiguration {
             Some(_) => bail!("Unsupported standby credential renewal contract"),
         };
         let assignment_margin = match config.standby_assignment_margin_seconds {
-            Some(seconds @ (120 | 300)) => Duration::from_secs(seconds as u64),
+            Some(seconds @ 1..=300) => Duration::from_secs(seconds as u64),
             None if !standby_renewal => Duration::from_secs(300),
             _ => bail!("Invalid standby assignment safety margin"),
         };
@@ -243,6 +248,7 @@ impl TryFrom<GraphqlConfiguration> for PrewarmedSandboxConfiguration {
                     .collect(),
             )
             .context("Invalid pre-warmed sandbox managed secrets")?,
+            credential_proxy_required: config.credential_proxy_required.unwrap_or(false),
             expires_at: config.expires_at.utc(),
         })
     }
@@ -308,6 +314,8 @@ pub enum PrewarmedSandboxControlEvent {
         runtime_env: HashMap<String, String>,
         api_key: String,
         expires_at: DateTime<Utc>,
+        #[serde(default)]
+        credential_proxy_required: bool,
     },
     /// Precedes the server closing the socket because the sandbox will never serve a run.
     Retired { reason: Option<String> },
@@ -524,13 +532,22 @@ impl PrewarmedSandboxClient for ServerApi {
         sandbox_id: &str,
         supports_deferred_repositories: bool,
     ) -> Result<PrewarmedSandboxConfiguration> {
-        for renewal in [true, false] {
+        let mut renewal = true;
+        let mut instances = true;
+        #[cfg(not(target_family = "wasm"))]
+        let mut credential_proxy =
+            crate::ai::agent_sdk::driver::standby_credential_proxy::standby_credential_proxy_supported();
+        #[cfg(target_family = "wasm")]
+        let mut credential_proxy = false;
+        loop {
             let operation = PrewarmedSandboxConfig::build_with_renewal(
                 PrewarmedSandboxConfigVariables {
                     input: PrewarmedSandboxConfigInput {
                         standby_credential_renewal_contract_version: renewal.then_some(1),
+                        supports_code_forge_instances: instances.then_some(true),
+                        supports_credential_proxy: credential_proxy.then_some(true),
                         sandbox_id: sandbox_id.into(),
-                        github_credential_contract_version: Some(1),
+                        github_credential_contract_version: Some(if instances { 2 } else { 1 }),
                         runner_preparation_contract_version: Some(1),
                         supports_assignment_commands: Some(true),
                         supports_deferred_repositories: Some(supports_deferred_repositories),
@@ -542,7 +559,20 @@ impl PrewarmedSandboxClient for ServerApi {
                 renewal,
             )?;
             let response = match self.send_graphql_request(operation, None).await {
-                Err(error) if renewal && unknown_standby_renewal_schema(&error) => continue,
+                Err(error)
+                    if credential_proxy && is_unknown_credential_proxy_schema_error(&error) =>
+                {
+                    credential_proxy = false;
+                    continue;
+                }
+                Err(error) if instances && is_unknown_code_forge_schema_error(&error) => {
+                    instances = false;
+                    continue;
+                }
+                Err(error) if renewal && unknown_standby_renewal_schema(&error) => {
+                    renewal = false;
+                    continue;
+                }
                 result => result?,
             };
             return match response.prewarmed_sandbox_config {
@@ -580,7 +610,6 @@ impl PrewarmedSandboxClient for ServerApi {
                 }
             };
         }
-        bail!("Standby configuration negotiation ended without a response")
     }
 
     async fn report_status(
@@ -675,3 +704,8 @@ async fn bounded_request<T>(
 #[cfg(test)]
 #[path = "prewarmed_sandbox_tests.rs"]
 pub(crate) mod tests;
+
+fn is_unknown_credential_proxy_schema_error(error: &anyhow::Error) -> bool {
+    let message = error.to_string();
+    message.contains("supportsCredentialProxy") || message.contains("credentialProxyRequired")
+}

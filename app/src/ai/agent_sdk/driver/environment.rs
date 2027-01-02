@@ -14,6 +14,7 @@ use futures::channel::oneshot;
 use futures::future::{Either, join_all, select};
 use instant::Instant;
 use repo_metadata::repositories::{DetectedRepositories, RepoDetectionSource};
+use secret_redaction::redact_secrets;
 use warp_cli::agent::{
     RepositoryForge, RepositoryHeadRef, RepositoryIdentity, RepositoryPreparationOverride,
 };
@@ -44,7 +45,8 @@ use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
 const CODEBASE_INDEX_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… clone output truncated …\n";
 const CLONE_RETRY_DELAY: Duration = Duration::from_secs(3);
-const SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER: &str = "\n… setup command output truncated …\n";
+pub(super) const SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER: &str =
+    "\n… setup command output truncated …\n";
 const SETUP_COMMAND_TIMEOUT: Duration = Duration::from_mins(30);
 const SETUP_COMMAND_CWD_RESET_TIMEOUT: Duration = Duration::from_secs(30);
 const CHECKOUT_HELPER_TIMEOUT: Duration = Duration::from_mins(30);
@@ -93,11 +95,25 @@ impl ShellCommandKind {
             (
                 Self::Assignment,
                 PrepareEnvironmentError::TerminalDriver {
-                    source: AgentDriverError::SetupCommandExitedShell { mut command },
+                    source:
+                        AgentDriverError::SetupCommandExitedShell {
+                            mut command,
+                            output,
+                        },
                 },
             ) => {
+                redact_secrets(&mut command);
                 redact_secrets_in_string(&mut command);
-                PrepareEnvironmentError::AssignmentCommandExitedShell { command }
+                let output = output
+                    .map(|mut output| {
+                        redact_secrets(&mut output);
+                        failure_output::prepare_failure_output(
+                            &output,
+                            SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER,
+                        )
+                    })
+                    .filter(|output| !output.is_empty());
+                PrepareEnvironmentError::AssignmentCommandExitedShell { command, output }
             }
             (_, error) => error,
         }
@@ -137,7 +153,12 @@ pub(super) async fn run_shell_commands(
                     });
                 }
                 // Many installers recognize CI and avoid interactive prompts.
-                execute_command("export CI=true".to_string(), spawner).await?;
+                let shell_type = active_shell_type(spawner).await;
+                let set_ci = match shell_type {
+                    ShellType::PowerShell => "$env:CI = 'true'",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "export CI=true",
+                };
+                execute_command(set_ci.to_string(), spawner).await?;
                 for (index, command) in commands.into_iter().enumerate() {
                     let command_index = index + 1;
                     let mut command_for_error = command.clone();
@@ -177,7 +198,11 @@ pub(super) async fn run_shell_commands(
                     log::info!("Successfully completed {name} command #{command_index}");
                 }
                 // Keep the harness out of CI mode while retaining other shell exports.
-                execute_command("unset CI".to_string(), spawner).await?;
+                let unset_ci = match shell_type {
+                    ShellType::PowerShell => "Remove-Item Env:CI",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "unset CI",
+                };
+                execute_command(unset_ci.to_string(), spawner).await?;
                 Ok(())
             }
             .await;
@@ -209,8 +234,9 @@ pub enum PrepareEnvironmentError {
     #[error("Invalid runtime state - please file a bug report.")]
     InvalidRuntimeState,
     #[error(
-        "Failed to clone {repo_name}{}{identity_diagnostics}",
-        clone_failure_output_suffix(.output.as_deref())
+        "Failed to clone {repo_name}{}{}{identity_diagnostics}",
+        clone_failure_output_suffix(.output.as_deref()),
+        missing_credentials_guidance_suffix(.output.as_deref(), .identity_diagnostics)
     )]
     CloneRepo {
         repo_name: String,
@@ -262,9 +288,16 @@ pub enum PrepareEnvironmentError {
         timeout_seconds: u64,
     },
     #[error(
-        "The shell exited during assignment command `{command}`, so the run could not continue."
+        "The shell exited during assignment command `{command}`, so the run could not continue. \
+         Commands that run `exit` or fail under `set -e` terminate the persistent setup shell; \
+         run fallible steps in a subshell or check why the command exited. Check your assignment \
+         commands.{}",
+        setup_command_output_suffix(.output.as_deref())
     )]
-    AssignmentCommandExitedShell { command: String },
+    AssignmentCommandExitedShell {
+        command: String,
+        output: Option<String>,
+    },
     #[error("Failed to change directory into {repo_name}")]
     ChangeDirectory { repo_name: String },
     #[error(
@@ -287,7 +320,7 @@ pub enum PrepareEnvironmentError {
     TerminalDriver { source: AgentDriverError },
 }
 
-fn setup_command_output_suffix(output: Option<&str>) -> String {
+pub(super) fn setup_command_output_suffix(output: Option<&str>) -> String {
     output
         .filter(|output| !output.is_empty())
         .map(|output| format!("\nCommand output:\n{output}"))
@@ -349,6 +382,81 @@ fn clone_failure_output_suffix(output: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
+fn missing_credentials_guidance_suffix(
+    output: Option<&str>,
+    identity_diagnostics: &CloneFailureIdentityDiagnostics,
+) -> String {
+    if !output.is_some_and(is_clone_auth_or_not_found_error) {
+        return String::new();
+    }
+    let mut missing_hosts = Vec::new();
+    for credential in &identity_diagnostics.credentials {
+        if credential.username.is_some() {
+            continue;
+        }
+        let host = credential.host.trim();
+        if !host.is_empty()
+            && !missing_hosts
+                .iter()
+                .any(|&existing| host.eq_ignore_ascii_case(existing))
+        {
+            missing_hosts.push(host);
+        }
+    }
+    match missing_hosts.as_slice() {
+        [] => String::new(),
+        [host] => match forge_integration_label(host) {
+            Some(forge) => format!(
+                "\nNo Git credentials are configured for {host} on this environment or run. Connect your {forge} integration and grant repository access, or verify the repository URL."
+            ),
+            None => format!(
+                "\nNo Git credentials are configured for {host} on this environment or run. Connect the {host} integration and grant repository access, or verify the repository URL."
+            ),
+        },
+        hosts => {
+            let host_list = hosts.join(", ");
+            let integrations = hosts
+                .iter()
+                .map(|host| forge_integration_label(host).unwrap_or(host))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "\nNo Git credentials are configured for {host_list} on this environment or run. Connect the corresponding Git integrations ({integrations}) and grant repository access, or verify the repository URLs."
+            )
+        }
+    }
+}
+
+fn is_clone_auth_or_not_found_error(output: &str) -> bool {
+    let lower = output.to_ascii_lowercase();
+    const PATTERNS: &[&str] = &[
+        "repository not found",
+        "could not read username",
+        "terminal prompts disabled",
+        "authentication failed",
+        "http basic: access denied",
+        "returned error: 401",
+        "returned error: 403",
+        "could not be found or you don't have permission",
+        "401 unauthorized",
+        "403 forbidden",
+    ];
+    PATTERNS.iter().any(|pattern| lower.contains(pattern))
+        || (lower.contains("fatal: repository ") && lower.contains(" not found"))
+}
+
+fn forge_integration_label(host: &str) -> Option<&'static str> {
+    if host.eq_ignore_ascii_case("github.com") {
+        Some("GitHub")
+    } else if host.eq_ignore_ascii_case("gitlab.com") {
+        Some("GitLab")
+    } else if host.eq_ignore_ascii_case("dev.azure.com") {
+        Some("Azure DevOps")
+    } else {
+        None
+    }
+}
+
 fn checkout_path(working_dir: &Path, repo_name: &str) -> String {
     working_dir
         .join(repo_name)
@@ -368,6 +476,8 @@ fn environment_snapshot(
         .filter_map(|request| {
             Some(RepositoryRevision {
                 code_forge: request.remote.code_forge?,
+                git_host: request.remote.git_host.clone(),
+                code_forge_instance_uid: request.remote.code_forge_instance_uid.clone(),
                 repo_owner: request.remote.owner.clone(),
                 repo_name: request.remote.repo.clone(),
                 checkout_path: checkout_path(working_dir, &request.checkout_name),
@@ -408,6 +518,7 @@ pub(crate) struct WorkspaceConfiguration {
     /// The commit a Factory branch run checks its run-scoped definition clone out at. `None` keeps
     /// the clone on the definition repository's default branch.
     pub factory_definition_sha: Option<String>,
+    pub imported_skill_references: Vec<super::ImportedSkillReference>,
     /// Retains an explicitly selected environment even when it has no repositories or commands.
     pub has_environment: bool,
     pub(super) preparation_policy: Option<PreparationPolicy>,
@@ -425,6 +536,12 @@ pub(crate) struct ResolvedRepository {
 }
 
 impl WorkspaceConfiguration {
+    pub(super) fn checkout_repositories(&self) -> impl Iterator<Item = &SourceRepo> {
+        self.source_repos
+            .iter()
+            .chain(self.clone_requests.iter().map(|request| &request.remote))
+    }
+
     pub(crate) fn bind_execution(
         &mut self,
         task_id: String,
@@ -447,6 +564,8 @@ impl WorkspaceConfiguration {
                     request.remove_origin = clones[0].remove_origin;
                     Ok(PreparationRepository {
                         source: RepositoryIdentity {
+                            git_host: repo.source.git_host.clone(),
+                            code_forge_instance_uid: repo.source.code_forge_instance_uid.clone(),
                             code_forge: repository_forge_for_repo(&repo.source)
                                 .ok_or(PrepareEnvironmentError::InvalidRuntimeState)?,
                             repo_owner: repo.source.owner.clone(),
@@ -480,6 +599,8 @@ impl WorkspaceConfiguration {
                 };
                 let identity = RepositoryIdentity {
                     code_forge,
+                    git_host: repo.git_host.clone(),
+                    code_forge_instance_uid: repo.code_forge_instance_uid.clone(),
                     repo_owner: repo.owner.clone(),
                     repo_name: repo.repo.clone(),
                 };
@@ -502,6 +623,7 @@ impl WorkspaceConfiguration {
             supports_deferred_repositories,
             eager,
             deferred,
+            deferred_git_identities: None,
             deferred_hooks,
         };
         policy.validate()?;
@@ -548,6 +670,7 @@ impl WorkspaceConfiguration {
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: environment.is_some(),
             clone_requests,
             preparation_policy: None,
@@ -573,6 +696,7 @@ impl WorkspaceConfiguration {
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: false,
             clone_requests,
             preparation_policy: None,
@@ -663,6 +787,7 @@ pub(crate) fn prepare_environment(
             factory_skill_dirs: _,
             definition_skill_dirs: _,
             factory_definition_sha: _,
+            imported_skill_references: _,
             clone_requests,
             has_environment: _,
             deferred_repos: _,
@@ -713,24 +838,24 @@ pub(crate) fn merge_repos_deduped(
     additional_repos: Vec<SourceRepo>,
 ) -> Result<Vec<SourceRepo>, PrepareEnvironmentError> {
     let mut seen = HashSet::new();
-    let mut names = HashMap::<String, (String, Option<CodeForge>)>::new();
+    let mut names = HashMap::new();
     let mut merged = Vec::with_capacity(environment_repos.len() + additional_repos.len());
 
     for repo in environment_repos.into_iter().chain(additional_repos) {
-        let forge = repo.code_forge;
-        let key = (forge, repo.owner.to_lowercase(), repo.repo.to_lowercase());
-        if !seen.insert(key) {
+        let key = source_repo_identity(&repo)?;
+        if !seen.insert(key.clone()) {
             continue;
         }
 
-        if let Some((owner, existing_forge)) =
-            names.insert(repo.repo.to_lowercase(), (repo.owner.clone(), forge))
-            && (!owner.eq_ignore_ascii_case(&repo.owner) || existing_forge != forge)
+        if let Some((identity, owner)) = names.insert(
+            repo.repo.to_lowercase(),
+            (key.clone(), format!("{}/{}", repo.host(), repo.owner)),
+        ) && identity != key
         {
             return Err(PrepareEnvironmentError::CloneDirectoryCollision {
-                repo_name: repo.repo,
+                repo_name: repo.repo.clone(),
                 first_owner: owner,
-                second_owner: repo.owner,
+                second_owner: format!("{}/{}", repo.host(), repo.owner),
             });
         }
 
@@ -964,7 +1089,7 @@ async fn prepare_environment_impl(
     for request in &repository_clone_requests {
         git_credentials::configure_repository_git_identity_if_unset(
             &working_dir.join(&request.checkout_name),
-            request.remote.code_forge.map(CodeForge::host).unwrap_or(""),
+            request.remote.host(),
             git_identity_baseline.clone(),
         );
     }
@@ -1057,7 +1182,7 @@ fn code_forge_for_repository_forge(forge: RepositoryForge) -> CodeForge {
 
 fn source_repo_identity(
     repo: &SourceRepo,
-) -> Result<(RepositoryForge, String, String), PrepareEnvironmentError> {
+) -> Result<(RepositoryForge, String, Option<String>, String, String), PrepareEnvironmentError> {
     let Some(forge) = repository_forge_for_repo(repo) else {
         return Err(PrepareEnvironmentError::UnsupportedRepositoryForge {
             repo_name: format!("{}/{}", repo.owner, repo.repo),
@@ -1077,7 +1202,18 @@ fn source_repo_identity(
             },
         );
     }
-    Ok((forge, repo.owner.to_lowercase(), repo.repo.to_lowercase()))
+    repo.validate_host().map_err(|reason| {
+        PrepareEnvironmentError::InvalidRepositoryPreparationOverrides {
+            reason: reason.to_owned(),
+        }
+    })?;
+    Ok((
+        forge,
+        repo.host().to_owned(),
+        repo.code_forge_instance_uid.clone(),
+        repo.owner.to_lowercase(),
+        repo.repo.to_lowercase(),
+    ))
 }
 
 fn preparation_override_matches_repo(
@@ -1124,11 +1260,16 @@ fn repository_clone_requests(
             let remote = match preparation_override
                 .and_then(|preparation_override| preparation_override.clone_from.as_ref())
             {
-                Some(identity) => SourceRepo::new(
-                    code_forge_for_repository_forge(identity.code_forge),
-                    identity.repo_owner.clone(),
-                    identity.repo_name.clone(),
-                ),
+                Some(identity) => {
+                    let mut remote = SourceRepo::new(
+                        code_forge_for_repository_forge(identity.code_forge),
+                        identity.repo_owner.clone(),
+                        identity.repo_name.clone(),
+                    );
+                    remote.git_host = identity.git_host.clone();
+                    remote.code_forge_instance_uid = identity.code_forge_instance_uid.clone();
+                    remote
+                }
                 None => repo.clone(),
             };
             let remove_origin = remove_repository_origins
@@ -1244,6 +1385,7 @@ fn build_checkout_helper_command(
     report_file: &Path,
     remove_origins_only: bool,
     legacy_preparation: bool,
+    managed_azure_devops_credentials: bool,
     shell_type: ShellType,
 ) -> String {
     let quote = |path: &Path| {
@@ -1270,8 +1412,13 @@ fn build_checkout_helper_command(
     } else {
         ""
     };
+    let credentials = if managed_azure_devops_credentials {
+        " --managed-azure-devops-credentials"
+    } else {
+        ""
+    };
     format!(
-        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{suffix}",
+        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{credentials}{suffix}",
         quote(executable),
         quote(requests_file),
         quote(report_file)
@@ -1301,17 +1448,20 @@ fn read_checkout_report(path: &Path, request_count: usize) -> Option<CheckoutRep
             .author
             .as_deref()
             .and_then(sanitize_git_author_name);
-        identity.credentials.retain(|credential| {
-            matches!(
-                credential.host.as_str(),
-                "github.com" | "gitlab.com" | "dev.azure.com"
-            )
-        });
+        identity
+            .credentials
+            .retain(|credential| warp_cli::agent::validate_git_host(&credential.host).is_ok());
         for credential in &mut identity.credentials {
             credential.username = credential
                 .username
                 .as_deref()
                 .and_then(sanitize_git_credential_username);
+            if let Some(checkout_name) = &mut credential.checkout_name {
+                *checkout_name = failure_output::prepare_failure_output(
+                    checkout_name,
+                    CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER,
+                );
+            }
         }
     }
     Some(report)
@@ -1376,6 +1526,8 @@ fn checkout_requests_batch(
                 })?;
                 Ok(CheckoutRequest {
                     source: RepositoryIdentity {
+                        git_host: request.remote.git_host.clone(),
+                        code_forge_instance_uid: request.remote.code_forge_instance_uid.clone(),
                         code_forge,
                         repo_owner: request.remote.owner.clone(),
                         repo_name: request.remote.repo.clone(),
@@ -1384,6 +1536,7 @@ fn checkout_requests_batch(
                     head: request.checkout.clone(),
                     fetch_branch_only: request.fetch_branch_only,
                     expected_sha: request.expected_sha.clone(),
+                    anonymous_public: false,
                     remove_origin: false,
                     reuse_objects_from: None,
                 })
@@ -1457,6 +1610,9 @@ async fn execute_checkout_helper(
         &report_file,
         remove_origins_only,
         legacy_preparation,
+        !remove_origins_only
+            && cfg!(windows)
+            && git_credentials::has_managed_azure_devops_credentials(),
         active_shell_type(spawner).await,
     );
     let result = await_checkout_helper(
@@ -1572,11 +1728,9 @@ fn merge_clone_failure_identity(
     if let Some(previous) = current.take() {
         latest.author = latest.author.or(previous.author);
         for credential in previous.credentials {
-            if let Some(updated) = latest
-                .credentials
-                .iter_mut()
-                .find(|updated| updated.host == credential.host)
-            {
+            if let Some(updated) = latest.credentials.iter_mut().find(|updated| {
+                updated.host == credential.host && updated.checkout_name == credential.checkout_name
+            }) {
                 if updated.username.is_none() {
                     updated.username = credential.username;
                 }
@@ -1618,7 +1772,7 @@ pub(super) fn checkout_skill_sources(
 ) -> impl Future<Output = Option<CheckoutReport>> + use<> {
     let spawner = ctx.spawner();
     // The execution preparation policy covers only the run's own repositories, so skill sources
-    // check out under legacy preparation instead. Credentials are unchanged.
+    // check out under legacy preparation instead.
     let legacy_preparation = true;
     async move {
         let checkout = Box::pin(execute_checkout_helper(

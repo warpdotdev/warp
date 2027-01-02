@@ -554,6 +554,9 @@ macro_rules! lazy_block_field {
 
 impl From<&Block> for BlockType {
     fn from(block: &Block) -> Self {
+        if block.restored_after_bootstrap {
+            return BlockType::Restored;
+        }
         if block.is_for_in_band_command {
             return BlockType::InBandCommand;
         }

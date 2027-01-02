@@ -252,6 +252,7 @@ pub fn test_tool_name(action: &AIAgentActionType) -> &'static str {
         | AIAgentActionType::RequestComputerUse(_)
         | AIAgentActionType::StartRecording { .. }
         | AIAgentActionType::StopRecording { .. }
+        | AIAgentActionType::Narrate { .. }
         | AIAgentActionType::ReadDocuments(_)
         | AIAgentActionType::EditDocuments(_)
         | AIAgentActionType::CreateDocuments(_)

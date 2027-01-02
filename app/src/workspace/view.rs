@@ -763,6 +763,8 @@ pub enum WorkspaceBanner {
     UnableToLaunchNewVersion,
     /// to display when the user needs to reauthenticate
     Reauth,
+    /// to display when the user's organization requires SSO sign-in
+    SsoRequired,
     // to display an anonymous user has X days left to sign in
     AnonymousUserAuth,
     /// to display when recovering from a crash that may have been due to use
@@ -784,6 +786,7 @@ impl WorkspaceBanner {
             Self::VersionDeprecated => false,
             Self::AnonymousUserAuth => false,
             Self::Reauth => true,
+            Self::SsoRequired => true,
             #[cfg(target_os = "linux")]
             Self::WaylandCrashRecovery => true,
             Self::InvalidSettings => true,
@@ -1120,6 +1123,7 @@ pub struct Workspace {
     autoupdate_unable_to_update_banner_dismissed: bool,
     autoupdate_unable_to_launch_new_version: bool,
     reauth_banner_dismissed: bool,
+    sso_required_banner_dismissed: bool,
     settings_file_error: Option<crate::settings::SettingsFileError>,
     settings_error_banner_dismissed: bool,
     ai_assistant_panel: ViewHandle<AIAssistantPanelView>,
@@ -3504,6 +3508,7 @@ impl Workspace {
             autoupdate_unable_to_update_banner_dismissed: false,
             autoupdate_unable_to_launch_new_version: false,
             reauth_banner_dismissed: false,
+            sso_required_banner_dismissed: false,
             settings_file_error,
             settings_error_banner_dismissed: false,
             ai_assistant_panel,
@@ -9398,45 +9403,6 @@ impl Workspace {
         );
     }
 
-    /// Install the Warp Control CLI by creating a symlink in /usr/local/bin
-    #[cfg(target_os = "macos")]
-    fn install_warpctrl(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.spawn(
-            async { cli_install::install_warpctrl() },
-            |view, result, ctx| {
-                let command_name = ChannelState::channel().warpctrl_command_name();
-                let message = format!("Installed the Warp Control CLI globally. You can now run '{command_name}' from any terminal outside of Warp.");
-                let toast = DismissibleToast::success(message);
-                view.handle_cli_command_result(
-                    result,
-                    toast,
-                    "Failed to install Warp Control command",
-                    ctx,
-                );
-            },
-        );
-    }
-
-    /// Uninstall the Warp Control CLI by removing the symlink from /usr/local/bin
-    #[cfg(target_os = "macos")]
-    fn uninstall_warpctrl(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.spawn(
-            async { cli_install::uninstall_warpctrl() },
-            |view, result, ctx| {
-                let toast = DismissibleToast::success(
-                    "Removed the global Warp Control CLI installation — it still works inside Warp."
-                        .to_string(),
-                );
-                view.handle_cli_command_result(
-                    result,
-                    toast,
-                    "Failed to uninstall Warp Control command",
-                    ctx,
-                );
-            },
-        );
-    }
-
     fn undo_revert_in_code_review_pane(
         &mut self,
         window_id: WindowId,
@@ -10115,12 +10081,6 @@ impl Workspace {
                     .into_item(),
             );
         }
-
-        items.push(
-            MenuItemFields::new("Invite a friend")
-                .with_on_select_action(WorkspaceAction::ShowReferralSettingsPage)
-                .into_item(),
-        );
 
         if !self.auth_state.is_anonymous_or_logged_out() {
             items.push(
@@ -11793,7 +11753,12 @@ impl Workspace {
             AuthManagerEvent::LoginOverrideDetected(interrupted_auth_payload) => {
                 self.open_auth_override_warning_modal(interrupted_auth_payload.clone(), ctx);
             }
+            AuthManagerEvent::SsoRequired => {
+                self.sso_required_banner_dismissed = false;
+                ctx.notify();
+            }
             AuthManagerEvent::AuthComplete => {
+                self.sso_required_banner_dismissed = false;
                 // This workspace can survive an anonymous user signing up from
                 // inside the app. Refresh the cached auth state and recompute
                 // effective toolbelt availability so onboarding preferences
@@ -22443,7 +22408,8 @@ impl Workspace {
         // than that they continue to see any of the autoupdate or crash recovery
         // banners.
         let banner_fields = self
-            .render_reauth_banner_element()
+            .render_sso_required_banner_element()
+            .or_else(|| self.render_reauth_banner_element())
             .or_else(|| self.render_settings_error_banner(app))
             .or_else(|| self.render_autoupdate_banner_element(app));
 
@@ -22494,6 +22460,27 @@ impl Workspace {
     ) -> Option<Box<dyn Element>> {
         self.banner_fields(app)
             .map(|fields| self.render_workspace_banner(fields, appearance))
+    }
+
+    fn render_sso_required_banner_element(&self) -> Option<WorkspaceBannerFields> {
+        if self.sso_required_banner_dismissed || !self.auth_state.sso_required() {
+            return None;
+        }
+
+        Some(WorkspaceBannerFields {
+            banner_type: WorkspaceBanner::SsoRequired,
+            severity: BannerSeverity::Error,
+            heading: Some("Your organization requires SSO.".into()),
+            description: "Sign in with SSO to continue.".into(),
+            secondary_button: None,
+            button: Some(WorkspaceBannerButtonDetails {
+                text: "Sign in with SSO".into(),
+                action: WorkspaceAction::Reauth,
+                variant: BannerButtonVariant::Outlined,
+                icon: None,
+                more_info_button_action: None,
+            }),
+        })
     }
 
     fn render_reauth_banner_element(&self) -> Option<WorkspaceBannerFields> {
@@ -22856,6 +22843,9 @@ impl Workspace {
             WorkspaceBanner::AnonymousUserAuth => {}
             WorkspaceBanner::Reauth => {
                 self.reauth_banner_dismissed = true;
+            }
+            WorkspaceBanner::SsoRequired => {
+                self.sso_required_banner_dismissed = true;
             }
             #[cfg(all(enable_crash_recovery, target_os = "linux"))]
             WorkspaceBanner::WaylandCrashRecovery => {
@@ -24711,9 +24701,6 @@ impl TypedActionView for Workspace {
 
                 ctx.open_url(&upgrade_url);
             }
-            ShowReferralSettingsPage => {
-                self.show_settings_with_section(Some(SettingsSection::Referrals), ctx);
-            }
             JoinSlack => self.join_slack(ctx),
             ViewUserDocs => self.view_user_docs(ctx),
             ViewLatestChangelog => self.view_latest_changelog(ctx),
@@ -24748,10 +24735,6 @@ impl TypedActionView for Workspace {
             InstallOz => self.install_oz(ctx),
             #[cfg(target_os = "macos")]
             UninstallOz => self.uninstall_oz(ctx),
-            #[cfg(target_os = "macos")]
-            InstallWarpctrl => self.install_warpctrl(ctx),
-            #[cfg(target_os = "macos")]
-            UninstallWarpctrl => self.uninstall_warpctrl(ctx),
             UndoRevertInCodeReviewPane { window_id, view_id } => {
                 self.undo_revert_in_code_review_pane(*window_id, *view_id, ctx)
             }

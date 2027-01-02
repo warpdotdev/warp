@@ -133,8 +133,6 @@ const ALL_SECTIONS: &[SettingsSection] = &[
     SettingsSection::Features,
     SettingsSection::Keybindings,
     SettingsSection::Privacy,
-    SettingsSection::Referrals,
-    SettingsSection::Scripting,
     SettingsSection::SharedBlocks,
     SettingsSection::Teams,
     SettingsSection::WarpDrive,
@@ -167,8 +165,6 @@ fn all_sections_list_is_exhaustive() {
             | SettingsSection::Features
             | SettingsSection::Keybindings
             | SettingsSection::Privacy
-            | SettingsSection::Referrals
-            | SettingsSection::Scripting
             | SettingsSection::SharedBlocks
             | SettingsSection::Teams
             | SettingsSection::WarpDrive
@@ -290,12 +286,16 @@ fn from_slug_accepts_legacy_spellings() {
         SettingsSection::from_slug("Oz Cloud API Keys"),
         Some(SettingsSection::WarpCloudAgentAPIKeys)
     );
+    assert_eq!(
+        SettingsSection::from_slug("Referrals"),
+        Some(SettingsSection::Account)
+    );
 }
 
 #[test]
 fn from_slug_maps_superseded_page_names_to_the_page_that_replaced_them() {
     // `AI`, `Code` and `MCP Servers` named pages that have since been split or
-    // moved. Persisted sessions and warpctrl callers still use them, so they
+    // moved. Persisted sessions still use them, so they
     // resolve here, at the boundary, rather than existing as sections of their
     // own that every caller would have to remember to normalize.
     assert_eq!(

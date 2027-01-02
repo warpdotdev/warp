@@ -34,6 +34,61 @@ pub enum OutputFormat {
     Text,
 }
 
+/// Validates a canonical bare HTTPS authority supplied by repository execution configuration.
+pub fn validate_git_host(host: &str) -> Result<(), &'static str> {
+    let url = url::Url::parse(&format!("https://{host}")).map_err(|_| "invalid git host")?;
+    if host.is_empty()
+        || !host.is_ascii()
+        || host.chars().any(|c| c.is_whitespace() || c.is_control())
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+        || url.host_str().is_none()
+        || url[url::Position::BeforeHost..url::Position::AfterPort] != *host
+    {
+        return Err("git host must be a canonical bare HTTPS authority");
+    }
+    Ok(())
+}
+
+pub fn validate_repository_host(
+    forge: RepositoryForge,
+    host: Option<&str>,
+    instance: Option<&str>,
+) -> Result<(), &'static str> {
+    let Some(host) = host else {
+        return if instance.is_none() {
+            Ok(())
+        } else {
+            Err("code forge instance requires an explicit host")
+        };
+    };
+    validate_git_host(host)?;
+    let (default, supports_instances) = match forge {
+        RepositoryForge::GitHub => ("github.com", true),
+        RepositoryForge::GitLab => ("gitlab.com", false),
+        RepositoryForge::AzureDevOps => ("dev.azure.com", false),
+    };
+    if let Some(instance) = instance {
+        if !supports_instances
+            || instance.is_empty()
+            || !instance
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
+            return Err("invalid or unsupported code forge instance");
+        }
+        if matches!(host, "github.com" | "gitlab.com" | "dev.azure.com") {
+            return Err("code forge instance requires a non-default host");
+        }
+    } else if host != default {
+        return Err("non-default forge host requires a code forge instance");
+    }
+    Ok(())
+}
+
 impl fmt::Display for OutputFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let value = self.to_possible_value().expect("no values are skipped");
@@ -72,6 +127,10 @@ impl RepositoryHeadRef {
 #[serde(deny_unknown_fields)]
 pub struct RepositoryIdentity {
     pub code_forge: RepositoryForge,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_forge_instance_uid: Option<String>,
     #[serde(rename = "owner")]
     pub repo_owner: String,
     #[serde(rename = "repo")]
@@ -79,15 +138,31 @@ pub struct RepositoryIdentity {
 }
 
 impl RepositoryIdentity {
-    pub fn identity(&self) -> (RepositoryForge, String, String) {
+    pub fn host(&self) -> &str {
+        self.git_host.as_deref().unwrap_or(match self.code_forge {
+            RepositoryForge::GitHub => "github.com",
+            RepositoryForge::GitLab => "gitlab.com",
+            RepositoryForge::AzureDevOps => "dev.azure.com",
+        })
+    }
+
+    pub fn identity(&self) -> (RepositoryForge, String, Option<String>, String, String) {
         (
             self.code_forge,
+            self.host().to_owned(),
+            self.code_forge_instance_uid.clone(),
             self.repo_owner.to_lowercase(),
             self.repo_name.to_lowercase(),
         )
     }
 
     fn validate(&self) -> Result<(), String> {
+        validate_repository_host(
+            self.code_forge,
+            self.git_host.as_deref(),
+            self.code_forge_instance_uid.as_deref(),
+        )
+        .map_err(str::to_owned)?;
         if self.repo_owner.is_empty() || self.repo_owner.trim() != self.repo_owner {
             return Err(
                 "repo_owner must not be empty or contain surrounding whitespace".to_string(),
@@ -107,6 +182,10 @@ impl RepositoryIdentity {
 #[serde(deny_unknown_fields)]
 pub struct RepositoryPreparationOverride {
     pub code_forge: RepositoryForge,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_forge_instance_uid: Option<String>,
     pub repo_owner: String,
     pub repo_name: String,
     pub head: RepositoryHeadRef,
@@ -116,21 +195,22 @@ pub struct RepositoryPreparationOverride {
 }
 
 impl RepositoryPreparationOverride {
-    pub fn identity(&self) -> (RepositoryForge, String, String) {
-        (
-            self.code_forge,
-            self.repo_owner.to_lowercase(),
-            self.repo_name.to_lowercase(),
-        )
+    pub fn identity(&self) -> (RepositoryForge, String, Option<String>, String, String) {
+        self.repository_identity().identity()
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn repository_identity(&self) -> RepositoryIdentity {
         RepositoryIdentity {
             code_forge: self.code_forge,
+            git_host: self.git_host.clone(),
+            code_forge_instance_uid: self.code_forge_instance_uid.clone(),
             repo_owner: self.repo_owner.clone(),
             repo_name: self.repo_name.clone(),
         }
-        .validate()?;
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        self.repository_identity().validate()?;
         if let Some(clone_from) = &self.clone_from {
             clone_from.validate()?;
         }
@@ -262,13 +342,14 @@ impl HiddenComputerUseArgs {
         }
     }
 }
-const HARNESS_VALUE_VARIANTS: [Harness; 6] = [
+const HARNESS_VALUE_VARIANTS: [Harness; 7] = [
     Harness::Oz,
     Harness::Claude,
     Harness::OpenCode,
     Harness::Gemini,
     Harness::Codex,
     Harness::Pi,
+    Harness::Antigravity,
 ];
 
 /// The execution harness for an agent run.
@@ -287,6 +368,7 @@ pub enum Harness {
     /// Delegate to the `codex` CLI.
     Codex,
     Pi,
+    Antigravity,
     /// A harness produced by a newer client/server that this client doesn't
     /// recognize. Surfaced via deserialization fallbacks (e.g. unknown GraphQL
     /// enum values, unknown `harness_type` strings); never selectable from the
@@ -314,6 +396,7 @@ impl ValueEnum for Harness {
             Harness::Gemini => PossibleValue::new("gemini").help("Delegate to the `gemini` CLI"),
             Harness::Codex => PossibleValue::new("codex").help("Delegate to the `codex` CLI"),
             Harness::Pi => PossibleValue::new("pi"),
+            Harness::Antigravity => PossibleValue::new("antigravity"),
             Harness::Unknown => return None,
         };
         if !self.should_display_in_help_text() {
@@ -332,9 +415,12 @@ impl Harness {
     pub fn parse_local_child_harness(value: &str) -> Option<Self> {
         match Self::parse_orchestration_harness(value) {
             Some(harness @ (Self::Claude | Self::OpenCode | Self::Codex)) => Some(harness),
-            Some(Self::Oz) | Some(Self::Gemini) | Some(Self::Pi) | Some(Self::Unknown) | None => {
-                None
-            }
+            Some(Self::Oz)
+            | Some(Self::Gemini)
+            | Some(Self::Pi)
+            | Some(Self::Antigravity)
+            | Some(Self::Unknown)
+            | None => None,
         }
     }
 
@@ -351,7 +437,7 @@ impl Harness {
     pub fn should_display_in_help_text(self) -> bool {
         match self {
             Self::Oz | Self::Claude | Self::Codex => true,
-            Self::OpenCode | Self::Gemini | Self::Pi | Self::Unknown => false,
+            Self::OpenCode | Self::Gemini | Self::Pi | Self::Antigravity | Self::Unknown => false,
         }
     }
 
@@ -363,6 +449,7 @@ impl Harness {
             Self::Gemini => "Gemini CLI",
             Self::Codex => "Codex",
             Self::Pi => "Pi",
+            Self::Antigravity => "Antigravity",
             Self::Unknown => "Unknown",
         }
     }
@@ -382,6 +469,7 @@ impl Harness {
             "gemini" => Some(Harness::Gemini),
             "codex" => Some(Harness::Codex),
             "pi" => Some(Harness::Pi),
+            "antigravity" => Some(Harness::Antigravity),
             "unknown" => Some(Harness::Unknown),
             _ => None,
         }
@@ -400,6 +488,7 @@ impl Harness {
             Harness::Gemini => "gemini",
             Harness::Codex => "codex",
             Harness::Pi => "pi",
+            Harness::Antigravity => "antigravity",
             Harness::Unknown => "unknown",
         }
     }

@@ -1,7 +1,93 @@
 use prost::Message as _;
+use serde_json::{Value, json};
+use warp_multi_agent_api::call_mcp_tool_result::{self, success};
+use warp_multi_agent_api::mcp_resource_content;
 use warp_terminal::event::ObservedExitStatus;
 
 use super::*;
+
+fn convert_mcp_success(response: Value) -> Vec<success::Result> {
+    let result = serde_json::from_value(response).expect("valid MCP response");
+    let result =
+        api::request::input::tool_call_result::Result::try_from(CallMCPToolResult::Success {
+            result,
+        })
+        .expect("MCP response should convert");
+    let api::request::input::tool_call_result::Result::CallMcpTool(result) = result else {
+        panic!("expected MCP tool result");
+    };
+    let Some(call_mcp_tool_result::Result::Success(success)) = result.result else {
+        panic!("expected successful MCP tool result");
+    };
+    success.results
+}
+
+#[test]
+fn mcp_success_preserves_structured_records_alongside_content() {
+    let records = json!({"runs": [{"id": "example-run-1"}, {"id": "example-run-2"}]});
+    let results = convert_mcp_success(json!({
+        "content": [
+            {"type": "text", "text": "Found two runs."},
+            {"type": "image", "data": "aW1hZ2U=", "mimeType": "image/png"},
+            {"type": "resource", "resource": {
+                "uri": "test://run-log", "text": "Complete", "mimeType": "text/plain"
+            }}
+        ],
+        "structuredContent": records,
+    }));
+
+    use success::result::{Image, Result, Text};
+    let [summary, image, resource, structured] = results.as_slice() else {
+        panic!("expected four results, got {results:?}");
+    };
+    assert_eq!(
+        summary.result,
+        Some(Result::Text(Text {
+            text: "Found two runs.".into(),
+        })),
+    );
+    assert_eq!(
+        image.result,
+        Some(Result::Image(Image {
+            data: b"aW1hZ2U=".to_vec(),
+            mime_type: "image/png".into(),
+        })),
+    );
+    assert_eq!(
+        resource.result,
+        Some(Result::Resource(api::McpResourceContent {
+            uri: "test://run-log".into(),
+            content_type: Some(mcp_resource_content::ContentType::Text(
+                mcp_resource_content::Text {
+                    content: "Complete".into(),
+                    mime_type: "text/plain".into(),
+                },
+            )),
+        })),
+    );
+    let Some(Result::Text(text)) = &structured.result else {
+        panic!("expected structured records as text");
+    };
+    assert_eq!(serde_json::from_str::<Value>(&text.text).unwrap(), records);
+}
+
+#[test]
+fn mcp_success_with_only_structured_content_produces_a_text_result() {
+    let results = convert_mcp_success(json!({
+        "content": [],
+        "structuredContent": {"id": "example-run-1"},
+    }));
+
+    assert_eq!(
+        results,
+        vec![success::Result {
+            result: Some(success::result::Result::Text(success::result::Text {
+                text: r#"{"id":"example-run-1"}"#.into(),
+            })),
+        }],
+    );
+}
+
 #[test]
 fn terminal_busy_is_a_recoverable_serialized_tool_error() {
     let result = RequestCommandOutputResult::TerminalBusy {

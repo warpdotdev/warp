@@ -6,8 +6,8 @@ use std::{fmt, io};
 
 use anyhow::anyhow;
 use async_compat::Compat;
+use build_cache::RepoCacheKey;
 use build_cache::metadata::CacheUsage;
-use build_cache::{RepoCacheKey, RepoIdentity};
 use cloud_object_models::{CodeForge, SourceRepo};
 use command::Stdio;
 use command::r#async::Command;
@@ -21,8 +21,6 @@ use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
 use warp_cli::environment_checkout::EnvironmentCheckoutArgs;
 use warp_features::FeatureFlag;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::cache_setup;
 use super::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
     CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics, is_valid_git_object_id,
@@ -31,7 +29,8 @@ use super::environment_checkout_protocol::{
 use super::environment_preparation::{
     CheckoutMarker, DeferredHookSpec, ResolvedPreparation, write_checkout_marker,
 };
-use super::failure_output;
+use super::git_credentials::READ_ONLY_CREDENTIAL_HELPER;
+use super::{cache_setup, failure_output};
 
 const CHECKOUT_WORKERS: usize = 4;
 const CAPTURE_BYTES: usize = 64 * 1024;
@@ -43,6 +42,7 @@ const MIRROR_PACK_LIMIT: usize = 20;
 const IDENTITY_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 const HEAD_CAPTURE_TIMEOUT: Duration = Duration::from_secs(2);
 const WORKSPACE_REUSE_TIMEOUT: Duration = Duration::from_secs(4);
+const PUBLIC_FETCH_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// Runs the environment checkout command to completion.
 pub(crate) fn run(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
@@ -72,7 +72,7 @@ fn repository_label(request: &CheckoutRequest) -> String {
     failure_output::prepare_failure_output(
         &format!(
             "{}/{}/{} (checkout {})",
-            repo.code_forge.unwrap_or_default().host(),
+            repo.host(),
             repo.owner,
             repo.repo,
             request.checkout_name
@@ -121,6 +121,16 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
         .map_err(|error| sanitized_error("could not read environment checkout requests", error))?;
     let mut batch = CheckoutBatch::parse(&bytes)
         .map_err(|error| sanitized_error("could not parse environment checkout requests", error))?;
+    if batch
+        .repositories
+        .iter()
+        .any(|request| request.anonymous_public)
+        && (!args.legacy_preparation || args.remove_origins_only)
+    {
+        return Err(anyhow!(
+            "anonymous checkout requires skill source preparation"
+        ));
+    }
     let preparation = if !args.legacy_preparation {
         super::environment_preparation::resolve_from_environment(
             &mut batch,
@@ -148,11 +158,18 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
         args.remove_origins_only,
         args.fail_if_target_exists,
         preparation.as_ref(),
+        args.managed_azure_devops_credentials,
     )
     .await?;
     let failed = outcomes.iter().any(|outcome| outcome.failure.is_some());
-    let identity_diagnostics = if failed && !args.remove_origins_only {
-        Some(collect_failure_identity(&batch, &outcomes).await)
+    let identity_diagnostics = if !args.remove_origins_only
+        && outcomes.iter().any(|outcome| {
+            outcome.failure.is_some() && !batch.repositories[outcome.request_index].anonymous_public
+        }) {
+        Some(
+            collect_failure_identity(&batch, &outcomes, args.managed_azure_devops_credentials)
+                .await,
+        )
     } else {
         None
     };
@@ -256,13 +273,15 @@ async fn resolve_heads(batch: &CheckoutBatch, outcomes: &mut [CheckoutOutcome]) 
 /// Runs `git` with an optional stdin `input` and returns its stdout, or `None` if it fails,
 /// produces truncated output, or exceeds `IDENTITY_QUERY_TIMEOUT`.
 #[tracing::instrument(skip_all, fields(tags.cloud_agent = true))]
-async fn identity_query(cwd: &Path, args: &[&str], input: Option<&str>) -> Option<String> {
+async fn identity_query(
+    git: &Git,
+    cwd: &Path,
+    args: &[&str],
+    input: Option<&str>,
+) -> Option<String> {
     tokio::time::timeout(IDENTITY_QUERY_TIMEOUT, async {
-        let mut child = Command::new("git")
-            .current_dir(cwd)
-            .env_remove("WARP_CLOUD_AGENT_OTLP_TOKEN")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GCM_INTERACTIVE", "never")
+        let mut child = git
+            .command(cwd)
             .args(args)
             .stdin(if input.is_some() {
                 Stdio::piped()
@@ -290,43 +309,68 @@ async fn identity_query(cwd: &Path, args: &[&str], input: Option<&str>) -> Optio
     .flatten()
 }
 
-/// Extracts the sanitized username from `git credential fill` output, if it has exactly one.
+/// Extracts a sanitized username from a complete `git credential fill` result.
 fn git_credential_username(stdout: &str) -> Option<String> {
     let mut usernames = stdout
         .lines()
         .filter_map(|line| line.strip_prefix("username="));
     let username = usernames.next()?;
-    if usernames.next().is_some() {
+    let mut passwords = stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("password="));
+    let password = passwords.next()?;
+    if usernames.next().is_some()
+        || passwords.next().is_some()
+        || password.is_empty()
+        || username.trim() == password
+    {
         return None;
     }
     sanitize_git_credential_username(username)
 }
 
-/// Collects the git author and the credential username per forge host, to help diagnose failed
-/// checkouts.
+/// Collects the git author and credential usernames for the repositories that failed checkout.
 async fn collect_failure_identity(
     batch: &CheckoutBatch,
     outcomes: &[CheckoutOutcome],
+    managed_azure_devops_credentials: bool,
 ) -> CloneFailureIdentityDiagnostics {
-    let mut seen = HashSet::new();
-    let hosts = outcomes
+    let failed_requests = outcomes
         .iter()
         .filter(|outcome| outcome.failure.is_some())
         .filter_map(|outcome| batch.repositories.get(outcome.request_index))
-        .map(|request| source_repo(request).code_forge.unwrap_or_default().host())
-        .filter(|host| seen.insert(*host))
-        .collect::<Vec<_>>();
-    let credentials = futures::future::join_all(hosts.into_iter().map(|host| async move {
-        let input = format!("protocol=https\nhost={host}\n\n");
-        let username = identity_query(&batch.working_dir, &["credential", "fill"], Some(&input))
-            .await
-            .and_then(|stdout| git_credential_username(&stdout));
+        .filter(|request| !request.anonymous_public);
+    let credentials = stream::iter(failed_requests.map(|request| async move {
+        let repo = source_repo(request);
+        let input = format!("url={}\n\n", repo.https_clone_url());
+        let git = Git::for_checkout(request, managed_azure_devops_credentials);
+        let username = identity_query(
+            &git,
+            &batch.working_dir,
+            &["credential", "fill"],
+            Some(&input),
+        )
+        .await
+        .and_then(|stdout| git_credential_username(&stdout));
         CloneFailureCredentialIdentity {
-            host: host.to_owned(),
+            host: request.source.host().to_owned(),
+            checkout_name: Some(failure_output::prepare_failure_output(
+                &request.checkout_name,
+                OUTPUT_TRUNCATION_MARKER,
+            )),
             username,
         }
-    }));
-    let author = identity_query(&batch.working_dir, &["config", "--get", "user.name"], None);
+    }))
+    .buffer_unordered(CHECKOUT_WORKERS)
+    .take_until(tokio::time::sleep(IDENTITY_QUERY_TIMEOUT))
+    .collect();
+    let git = Git::default();
+    let author = identity_query(
+        &git,
+        &batch.working_dir,
+        &["config", "--get", "user.name"],
+        None,
+    );
     let (author, credentials) = tokio::join!(author, credentials);
     CloneFailureIdentityDiagnostics {
         author: author.and_then(|value| sanitize_git_author_name(&value)),
@@ -395,21 +439,20 @@ fn source_repo(request: &CheckoutRequest) -> SourceRepo {
         RepositoryForge::GitLab => CodeForge::GitLab,
         RepositoryForge::AzureDevOps => CodeForge::AzureDevOps,
     };
-    SourceRepo::new(
+    let mut repo = SourceRepo::new(
         forge,
         request.source.repo_owner.clone(),
         request.source.repo_name.clone(),
-    )
+    );
+    repo.git_host = request.source.git_host.clone();
+    repo.code_forge_instance_uid = request.source.code_forge_instance_uid.clone();
+    repo
 }
 
 /// Returns the cache key that identifies the mirror for the request's source repository.
 fn mirror_key(request: &CheckoutRequest) -> RepoCacheKey {
     let repo = source_repo(request);
-    RepoCacheKey::derive(&RepoIdentity::new(
-        repo.code_forge.unwrap_or_default().host(),
-        repo.owner,
-        repo.repo,
-    ))
+    RepoCacheKey::derive(&cache_setup::repository_cache_identity(&repo))
 }
 
 /// Runs every request in the batch, returning one outcome per request in order. Requests that
@@ -427,6 +470,7 @@ async fn checkout_batch(
         remove_origins_only,
         fail_if_target_exists,
         None,
+        false,
     )
     .await
 }
@@ -443,12 +487,16 @@ async fn checkout_batch_with_preparation(
     remove_origins_only: bool,
     fail_if_target_exists: bool,
     preparation: Option<&ResolvedPreparation>,
+    managed_azure_devops_credentials: bool,
 ) -> anyhow::Result<Vec<CheckoutOutcome>> {
     batch.validate().map_err(|error| anyhow!(error))?;
     let mut groups = HashMap::<_, Vec<_>>::new();
     for (index, request) in batch.repositories.iter().enumerate() {
         groups
-            .entry(mirror_key(request))
+            .entry((
+                mirror_key(request),
+                request.anonymous_public.then_some(index),
+            ))
             .or_default()
             .push((index, request));
     }
@@ -459,7 +507,7 @@ async fn checkout_batch_with_preparation(
             let label = repository_label(request);
             log::info!("Repository {label}: starting checkout");
             let started = Instant::now();
-            let mut git = Git::default();
+            let mut git = Git::for_checkout(request, managed_azure_devops_credentials);
             let mut resolved_head = None;
             let span = tracing::info_span!(
                 "repository_checkout",
@@ -518,6 +566,21 @@ async fn checkout_batch_with_preparation(
                             .and_then(|source| source.as_ref())
                     {
                         let target = batch.working_dir.join(&request.checkout_name);
+                        if let Some(authors) = &prep.policy.deferred_git_identities {
+                            let (name, email) = authors
+                                .get(request.source.host())
+                                .ok_or(CheckoutFailureKind::Checkout)?;
+                            for (key, value) in [("user.name", name), ("user.email", email)] {
+                                if git.run("checkout author", &target, &["config", "--local", key, value]).await.is_err() {
+                                    rollback_checkout_target(
+                                        &target,
+                                        "could not remove checkout after author configuration failure",
+                                        &mut git,
+                                    ).await?;
+                                    return Err(CheckoutFailureKind::Checkout);
+                                }
+                            }
+                        }
                         let matching_specs = prep
                             .policy
                             .deferred_hooks
@@ -674,13 +737,120 @@ fn validate_strict_deferred_hooks(
 struct Git {
     diagnostics: String,
     filter_ignored: bool,
+    managed_azure_devops_credentials: bool,
+    anonymous_public: bool,
 }
 
 impl Git {
+    fn for_checkout(request: &CheckoutRequest, managed_azure_devops_credentials: bool) -> Self {
+        Self {
+            anonymous_public: request.anonymous_public,
+            managed_azure_devops_credentials: managed_azure_devops_credentials
+                && request.source.code_forge == RepositoryForge::AzureDevOps,
+            ..Self::default()
+        }
+    }
+
+    fn command(&self, cwd: &Path) -> Command {
+        let mut command = Command::new("git");
+        if self.anonymous_public {
+            // Ignore inherited helpers, headers, URL rewrites, askpass, netrc and parent repositories.
+            command
+                .env_clear()
+                .envs(
+                    [
+                        "PATH",
+                        "SYSTEMROOT",
+                        "TEMP",
+                        "TMP",
+                        "TMPDIR",
+                        "SSL_CERT_FILE",
+                        "SSL_CERT_DIR",
+                        "GIT_SSL_CAINFO",
+                        "GIT_SSL_CAPATH",
+                    ]
+                    .into_iter()
+                    .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
+                )
+                .env("HOME", cwd.join(".git"))
+                .env("GIT_CONFIG_GLOBAL", cwd.join(".git/empty-config"))
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_ALLOW_PROTOCOL", "https")
+                .env("GIT_NO_REPLACE_OBJECTS", "1")
+                .args([
+                    "--git-dir=.git",
+                    "--work-tree=.",
+                    "-c",
+                    "credential.helper=",
+                    "-c",
+                    "http.extraHeader=",
+                    "-c",
+                    "http.followRedirects=false",
+                    "-c",
+                    "fetch.fsckObjects=true",
+                    "-c",
+                    "init.templateDir=",
+                ]);
+        }
+        command
+            .current_dir(cwd)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GCM_INTERACTIVE", "never")
+            .env_remove("WARP_CLOUD_AGENT_OTLP_TOKEN");
+        if self.managed_azure_devops_credentials {
+            // Git for Windows can enable path matching, but the managed store is host-wide.
+            command.args([
+                "-c",
+                "credential.https://dev.azure.com.useHttpPath=false",
+                "-c",
+                "credential.https://dev.azure.com.helper=",
+                "-c",
+                &format!("credential.https://dev.azure.com.helper={READ_ONLY_CREDENTIAL_HELPER}"),
+            ]);
+        }
+        command
+    }
+
     /// Runs `git` in `cwd` and returns its stdout on success. What git reports, and any failure,
     /// is kept in the diagnostics for later reporting, described by `operation`.
     async fn run(&mut self, operation: &str, cwd: &Path, args: &[&str]) -> Result<String, ()> {
         self.run_with_env(operation, cwd, args, &[]).await
+    }
+
+    async fn fetch_ref(
+        &mut self,
+        operation: &str,
+        target: &Path,
+        remote: &str,
+        revision: &str,
+    ) -> Result<(), CheckoutFailureKind> {
+        if !self.anonymous_public {
+            return self
+                .run(
+                    operation,
+                    target,
+                    &["fetch", "--filter=blob:none", remote, revision],
+                )
+                .await
+                .map(|_| ())
+                .map_err(|_| CheckoutFailureKind::Checkout);
+        }
+        // A URL-only checkout cannot lazily fetch missing blobs from a promisor remote.
+        let args = [
+            "fetch",
+            "--depth=1",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-auto-maintenance",
+            "--",
+            remote,
+            revision,
+        ];
+        tokio::time::timeout(PUBLIC_FETCH_TIMEOUT, self.run(operation, target, &args))
+            .await
+            .map_err(|_| CheckoutFailureKind::Clone)?
+            .map(|_| ())
+            .map_err(|_| CheckoutFailureKind::Clone)
     }
 
     /// Like [`Git::run`], with additional environment variables set for the process.
@@ -697,10 +867,8 @@ impl Git {
         env: &[(&str, &OsStr)],
     ) -> Result<String, ()> {
         let result = async {
-            let child = Command::new("git")
-                .current_dir(cwd)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .env("GCM_INTERACTIVE", "never")
+            let child = self
+                .command(cwd)
                 .envs(env.iter().copied())
                 .env_remove("WARP_CLOUD_AGENT_OTLP_TOKEN")
                 .args(args)
@@ -728,7 +896,9 @@ impl Git {
             let status = status.map_err(|error| {
                 self.record_error(&format!("could not wait for Git {operation}"), error)
             });
-            if let Ok((stderr, stderr_truncated)) = &stderr {
+            if !self.anonymous_public
+                && let Ok((stderr, stderr_truncated)) = &stderr
+            {
                 if operation == "clone" {
                     self.filter_ignored = stderr.lines().any(|line| {
                         line == "warning: filtering not recognized by server, ignoring"
@@ -745,7 +915,9 @@ impl Git {
             if status.success() && !truncated {
                 Ok(stdout)
             } else {
-                self.record(&stdout);
+                if !self.anonymous_public {
+                    self.record(&stdout);
+                }
                 if !status.success() {
                     self.record_error(&format!("Git {operation} failed"), status);
                 }
@@ -834,7 +1006,7 @@ async fn checkout(
         let metadata = fs::symlink_metadata(&target).await;
         existing_field = metadata.is_ok();
         let existing = match metadata {
-            Ok(_) if fail_if_target_exists => {
+            Ok(_) if fail_if_target_exists || request.anonymous_public => {
                 git.record("checkout target already exists; choose an unused checkout name");
                 return Err(CheckoutFailureKind::Clone);
             }
@@ -854,7 +1026,7 @@ async fn checkout(
             return checkout_existing(request, &url, &target, git).await;
         }
         if let Some(workspace) = &request.reuse_objects_from {
-            let mut reuse_git = Git::default();
+            let mut reuse_git = Git::for_checkout(request, git.managed_azure_devops_credentials);
             if tokio::time::timeout(
                 WORKSPACE_REUSE_TIMEOUT,
                 checkout_from_workspace(
@@ -899,7 +1071,9 @@ async fn checkout(
             CheckoutFailureKind::Clone
         })?;
         let result = checkout_direct(request, &url, &target, git).await;
-        if result == Err(CheckoutFailureKind::Clone) {
+        if result == Err(CheckoutFailureKind::Clone)
+            || (request.anonymous_public && result.is_err())
+        {
             // A failed blob transfer can leave HEAD but no working tree. This target was created
             // by this attempt, so remove it before a retry can mistake it for an existing checkout.
             if let Err(error) = fs::remove_dir_all(&target).await
@@ -1510,7 +1684,7 @@ async fn checkout_existing(
         .await
         .map_err(|_| CheckoutFailureKind::Checkout)?;
     }
-    checkout_requested_head(request, target, git).await
+    checkout_requested_head(request, "origin", target, git).await
 }
 
 /// Builds the checkout for `request` directly from the remote, without a mirror.
@@ -1529,20 +1703,28 @@ async fn checkout_direct(
             git.run("checkout initialization", target, &["init", "--quiet"])
                 .await
                 .map_err(|_| CheckoutFailureKind::Clone)?;
-            git.run(
-                "origin remote creation",
-                target,
-                &["remote", "add", "origin", url],
-            )
-            .await
-            .map_err(|_| CheckoutFailureKind::Clone)?;
+            if !request.anonymous_public {
+                git.run(
+                    "origin remote creation",
+                    target,
+                    &["remote", "add", "origin", url],
+                )
+                .await
+                .map_err(|_| CheckoutFailureKind::Clone)?;
+            }
         } else {
             clone_repository(request, url, target, git).await?;
         }
-        let result = checkout_requested_head(request, target, git).await;
+        let remote = if request.anonymous_public {
+            url
+        } else {
+            "origin"
+        };
+        let result = checkout_requested_head(request, remote, target, git).await;
         // A pinned commit's fetch is the first time the remote is contacted, so a failure only
         // means the commit is missing if the remote answers.
         if pinned
+            && !request.anonymous_public
             && result == Err(CheckoutFailureKind::Checkout)
             && git
                 .run("remote probe", target, &["ls-remote", "origin", "HEAD"])
@@ -1890,15 +2072,14 @@ async fn clone_repository(
     result
 }
 
-/// Moves a repository that has an `origin` remote to the head requested by `request`, leaving
-/// it detached. Does nothing when the request has no head.
+/// Checks out the requested head in detached mode. Anonymous pins use a URL instead of a
+/// persistent `origin` remote.
 ///
 /// A branch-only request fetches just the requested branch and stores it under the default
 /// branch's tracking ref, so the repository holds a single remote-tracking branch that
 /// `origin/HEAD` resolves to. Any other head is fetched by name, which also reaches commits that
 /// no branch points to, except that a branch head is first fetched as `refs/heads/<name>`, because
-/// fetching a bare name prefers a tag of the same name. Fetches are blobless so file contents are
-/// downloaded only for what gets checked out.
+/// fetching a bare name prefers a tag of the same name.
 #[tracing::instrument(skip_all, fields(
     tags.cloud_agent = true,
     head_kind = head_kind(request.head.as_ref()),
@@ -1907,6 +2088,7 @@ async fn clone_repository(
 ))]
 async fn checkout_requested_head(
     request: &CheckoutRequest,
+    remote: &str,
     target: &Path,
     git: &mut Git,
 ) -> Result<(), CheckoutFailureKind> {
@@ -1915,8 +2097,8 @@ async fn checkout_requested_head(
         let Some(head) = &request.head else {
             return Ok(());
         };
-        if request.fetch_branch_only {
-            let default = remote_default_branch(target, "origin", git)
+        let default_branch = if request.fetch_branch_only {
+            let default = remote_default_branch(target, remote, git)
                 .await
                 .map_err(|_| checkout_error)?;
             let refspec = format!("+refs/heads/{}:refs/remotes/origin/{default}", head.value());
@@ -1931,20 +2113,41 @@ async fn checkout_requested_head(
             git.run(
                 "branch fetch",
                 target,
-                &["fetch", "--no-tags", "--filter=blob:none", "origin"],
+                &["fetch", "--no-tags", "--filter=blob:none", remote],
             )
             .await
             .map_err(|_| checkout_error)?;
-            // Detached, so the working tree is exactly the requested head and not a local branch
-            // that could drift from it.
-            git.run(
-                "requested head checkout",
-                target,
-                &["checkout", "--detach", "FETCH_HEAD"],
-            )
-            .await
-            .map_err(|_| checkout_error)?;
-            // Fetching never sets `origin/HEAD`, which tools use to find the default branch.
+            Some(default)
+        } else {
+            let fetched_branch = match head {
+                RepositoryHeadRef::Branch(branch) => git
+                    .fetch_ref(
+                        "requested branch fetch",
+                        target,
+                        remote,
+                        &format!("refs/heads/{branch}"),
+                    )
+                    .await
+                    .is_ok(),
+                RepositoryHeadRef::CommitSha(_) => false,
+            };
+            if !fetched_branch {
+                git.fetch_ref("requested head fetch", target, remote, head.value())
+                    .await?;
+            }
+            None
+        };
+        // Detached, so the working tree is exactly the requested head and not a local branch
+        // that could drift from it.
+        git.run(
+            "requested head checkout",
+            target,
+            &["checkout", "--detach", "FETCH_HEAD"],
+        )
+        .await
+        .map_err(|_| checkout_error)?;
+        // Fetching never sets `origin/HEAD`, which tools use to find the default branch.
+        if let Some(default) = default_branch {
             git.run(
                 "origin HEAD update",
                 target,
@@ -1953,39 +2156,6 @@ async fn checkout_requested_head(
                     "refs/remotes/origin/HEAD",
                     &format!("refs/remotes/origin/{default}"),
                 ],
-            )
-            .await
-            .map_err(|_| checkout_error)?;
-        } else {
-            let fetched_branch = match head {
-                RepositoryHeadRef::Branch(branch) => git
-                    .run(
-                        "requested branch fetch",
-                        target,
-                        &[
-                            "fetch",
-                            "--filter=blob:none",
-                            "origin",
-                            &format!("refs/heads/{branch}"),
-                        ],
-                    )
-                    .await
-                    .is_ok(),
-                RepositoryHeadRef::CommitSha(_) => false,
-            };
-            if !fetched_branch {
-                git.run(
-                    "requested head fetch",
-                    target,
-                    &["fetch", "--filter=blob:none", "origin", head.value()],
-                )
-                .await
-                .map_err(|_| checkout_error)?;
-            }
-            git.run(
-                "requested head checkout",
-                target,
-                &["checkout", "--detach", "FETCH_HEAD"],
             )
             .await
             .map_err(|_| checkout_error)?;

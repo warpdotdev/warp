@@ -377,3 +377,91 @@ fn test_anonymous_linking_url_falls_back_to_sign_in_when_reauth_needed() {
         });
     });
 }
+
+#[test]
+fn test_sso_required_deduplicates_events_and_clears_on_logout() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        app.update(|ctx| {
+            warpui_extras::secure_storage::register_noop("warp_test", ctx);
+        });
+
+        let sso_event_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count_clone = sso_event_count.clone();
+        let auth_manager_handle = AuthManager::handle(&app);
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&auth_manager_handle, move |_, event, _| {
+                if matches!(event, AuthManagerEvent::SsoRequired) {
+                    count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            });
+        });
+
+        auth_manager_handle.update(&mut app, |auth_manager, ctx| {
+            auth_manager.set_sso_required(true, ctx);
+            auth_manager.set_sso_required(true, ctx);
+        });
+
+        assert_eq!(sso_event_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        let (url, pending_state) = auth_manager_handle.update(&mut app, |auth_manager, _| {
+            let url = auth_manager.sign_in_url();
+            let pending_state = auth_manager
+                .pending_auth_state
+                .clone()
+                .expect("sign_in_url should bind pending_auth_state");
+            (url, pending_state)
+        });
+        let parsed = url::Url::parse(&url).unwrap();
+        assert_eq!(parsed.path(), "/login/remote");
+        let params: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
+        assert_eq!(
+            params.get("state").map(String::as_str),
+            Some(pending_state.as_str())
+        );
+
+        auth_manager_handle.update(&mut app, |auth_manager, ctx| {
+            auth_manager.log_out(ctx);
+            assert!(auth_manager.pending_auth_state.is_none());
+        });
+        app.update(|ctx| {
+            assert!(!AuthStateProvider::as_ref(ctx).get().sso_required());
+        });
+
+        auth_manager_handle.update(&mut app, |auth_manager, ctx| {
+            auth_manager.set_sso_required(true, ctx);
+        });
+        assert_eq!(sso_event_count.load(std::sync::atomic::Ordering::SeqCst), 2);
+    });
+}
+
+#[test]
+fn test_on_user_fetched_sso_required_emits_sso_required_before_auth_failed() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+
+        let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let events_clone = events.clone();
+        let auth_manager_handle = AuthManager::handle(&app);
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&auth_manager_handle, move |_, event, _| {
+                let label = match event {
+                    AuthManagerEvent::SsoRequired => "sso_required",
+                    AuthManagerEvent::AuthFailed(_) => "auth_failed",
+                    _ => return,
+                };
+                events_clone.lock().push(label);
+            });
+        });
+
+        auth_manager_handle.update(&mut app, |auth_manager, ctx| {
+            let err = UserAuthenticationError::Unexpected(
+                anyhow::Error::new(warp_graphql::client::GraphQLError::SsoRequired)
+                    .context("Failed to fetch user response data"),
+            );
+            auth_manager.on_user_fetched(Err(err), ctx);
+        });
+
+        assert_eq!(*events.lock(), vec!["sso_required", "auth_failed"]);
+    });
+}

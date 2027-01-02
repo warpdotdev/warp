@@ -1,3 +1,4 @@
+use warp_graphql::queries::execution_config::FactorySkillSelectorKind::{Path, PathGlob};
 use warp_graphql::queries::execution_config::{
     ExecutionRepositoryRef, FactoryBranchExecutionConfig, SessionSharingAccessLevel,
     SessionSharingSubjectType,
@@ -5,6 +6,12 @@ use warp_graphql::queries::execution_config::{
 
 use super::*;
 use crate::workspaces::user_workspaces::TeamScope;
+
+#[test]
+fn antigravity_execution_uses_the_server_harness() {
+    let value: AgentHarness = serde_json::from_str(r#""ANTIGRAVITY""#).unwrap();
+    assert_eq!(harness(&value).unwrap(), Harness::Antigravity);
+}
 
 #[test]
 fn execution_scope_uses_configuration_team_uid() {
@@ -17,6 +24,85 @@ fn execution_scope_uses_configuration_team_uid() {
     );
     assert_eq!(team_scope(None).unwrap().team_uid(), None);
     assert!(team_scope(Some(&cynic::Id::new("invalid-uid"))).is_err());
+}
+
+#[test]
+fn execution_repository_rejects_self_managed_gitlab() {
+    let mut source = ConfigSourceRepo {
+        code_forge: CodeForge::GitLab,
+        git_host: Some("gitlab.example.net".into()),
+        code_forge_instance_uid: None,
+        owner: "group/subgroup".into(),
+        repo: "repo".into(),
+    };
+    assert!(source_repo(source.clone()).is_err());
+
+    source.code_forge_instance_uid = Some(cynic::Id::new("gitlab-instance"));
+    assert!(source_repo(source).is_err());
+}
+
+#[test]
+fn execution_repository_and_fork_keep_their_own_github_hosts() {
+    let resolved = repositories(vec![ExecutionRepository {
+        git_host: Some("github.company.com".into()),
+        code_forge_instance_uid: Some(cynic::Id::new("enterprise")),
+        forge: CodeForge::GitHub,
+        owner: "owner".into(),
+        name: "repo".into(),
+        ref_: None,
+        clone_from: Some(ConfigSourceRepo {
+            code_forge: CodeForge::GitHub,
+            git_host: Some("github.other.com".into()),
+            code_forge_instance_uid: Some(cynic::Id::new("other")),
+            owner: "fork".into(),
+            repo: "repo".into(),
+        }),
+        preserve_origin: true,
+        expected_sha: None,
+    }])
+    .unwrap();
+    assert_eq!(
+        resolved[0].source.https_clone_url(),
+        "https://github.company.com/owner/repo.git"
+    );
+    assert_eq!(
+        resolved[0].clone_from.as_ref().unwrap().https_clone_url(),
+        "https://github.other.com/fork/repo.git"
+    );
+}
+
+#[test]
+fn execution_repository_rejects_an_unresolved_or_malformed_instance_host() {
+    assert!(
+        source_repo(ConfigSourceRepo {
+            code_forge: CodeForge::GitHub,
+            git_host: None,
+            code_forge_instance_uid: Some(cynic::Id::new("enterprise")),
+            owner: "owner".into(),
+            repo: "repo".into(),
+        })
+        .is_err()
+    );
+    for host in [
+        "github.company.com@github.com",
+        "github.company.com/path",
+        "github.company.com?query",
+        "github.company.com#fragment",
+        "github.company.com\n",
+        "https://github.company.com",
+    ] {
+        assert!(
+            source_repo(ConfigSourceRepo {
+                code_forge: CodeForge::GitHub,
+                git_host: Some(host.into()),
+                code_forge_instance_uid: Some(cynic::Id::new("enterprise")),
+                owner: "owner".into(),
+                repo: "repo".into(),
+            })
+            .is_err(),
+            "accepted {host:?}"
+        );
+    }
 }
 
 #[test]
@@ -41,6 +127,8 @@ fn execution_mcp_config_preserves_literal_environment_and_headers() {
 fn execution_repositories_keep_individual_origin_policy_and_refs() {
     let resolved = repositories(vec![
         ExecutionRepository {
+            git_host: None,
+            code_forge_instance_uid: None,
             expected_sha: None,
 
             forge: CodeForge::GitHub,
@@ -51,6 +139,8 @@ fn execution_repositories_keep_individual_origin_policy_and_refs() {
             preserve_origin: true,
         },
         ExecutionRepository {
+            git_host: None,
+            code_forge_instance_uid: None,
             expected_sha: Some("0123456789abcdef0123456789abcdef01234567".into()),
 
             forge: CodeForge::GitLab,
@@ -61,6 +151,8 @@ fn execution_repositories_keep_individual_origin_policy_and_refs() {
                 value: "abcdef".into(),
             }),
             clone_from: Some(ConfigSourceRepo {
+                git_host: None,
+                code_forge_instance_uid: None,
                 code_forge: CodeForge::GitLab,
                 owner: "source".into(),
                 repo: "second".into(),
@@ -86,6 +178,8 @@ fn execution_repositories_keep_individual_origin_policy_and_refs() {
 fn execution_repositories_reject_unknown_forges() {
     assert!(
         repositories(vec![ExecutionRepository {
+            git_host: None,
+            code_forge_instance_uid: None,
             forge: CodeForge::Unknown,
             owner: "owner".into(),
             name: "repo".into(),
@@ -173,4 +267,101 @@ fn execution_factory_definition_sha_accepts_only_full_commit_ids() {
     assert!(factory_definition_sha(branch(&sha[..12])).is_err());
     assert!(factory_definition_sha(branch(&sha.to_uppercase())).is_err());
     assert!(factory_definition_sha(branch(&format!("{}; rm", &sha[..36]))).is_err());
+}
+
+#[test]
+fn public_skill_references_require_one_exact_folder() {
+    let selector = |kind, value: &str| FactorySkillSelector {
+        kind,
+        value: value.into(),
+        label: "qa".into(),
+    };
+    let parse = |include, exclude| {
+        imported_skill_references(Some(vec![FactoryImportedSkillReference {
+            import_file: "imports/warp.yaml".into(),
+            anonymous_public: Some(true),
+            forge: CodeForge::GitHub,
+            owner: "warpdotdev".into(),
+            repo: "factory-components".into(),
+            commit_sha: "0123456789abcdef0123456789abcdef01234567".into(),
+            requested_ref: None,
+            include,
+            exclude,
+        }]))
+        .remove(0)
+    };
+    let qa = selector(Path, "skills/qa@2");
+    let valid = parse(vec![qa.clone()], vec![]);
+    assert!(valid.anonymous_public);
+    assert!(valid.reference.is_ok());
+    for (kind, value) in [
+        (PathGlob, "skills/qa"),
+        (Path, "skills/*"),
+        (Path, "skills/"),
+        (Path, "skills/../qa"),
+        (Path, "skills/qa/SKILL.md"),
+        (Path, "skills/a\\b"),
+        (Path, "other/qa"),
+    ] {
+        let invalid = parse(vec![selector(kind, value)], vec![]);
+        assert!(invalid.reference.is_err(), "{value}");
+    }
+    assert!(parse(vec![qa.clone(); 2], vec![]).reference.is_err());
+    assert!(parse(vec![qa.clone()], vec![qa]).reference.is_err());
+}
+
+#[test]
+fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
+    let selector = |kind, value: &str, label: &str| FactorySkillSelector {
+        kind,
+        value: value.to_owned(),
+        label: label.to_owned(),
+    };
+    let reference = |forge, commit_sha: &str| FactoryImportedSkillReference {
+        import_file: "imports/slim.yaml".to_owned(),
+        anonymous_public: None,
+        forge,
+        owner: "acme".to_owned(),
+        repo: "shared".to_owned(),
+        commit_sha: commit_sha.to_owned(),
+        requested_ref: None,
+        include: vec![selector(
+            FactorySkillSelectorKind::PathGlob,
+            "shared[[]1]/skills/qa-*",
+            "qa-*",
+        )],
+        exclude: vec![selector(
+            FactorySkillSelectorKind::Path,
+            "shared[1]/skills/old",
+            "old",
+        )],
+    };
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let [loaded] = imported_skill_references(Some(vec![reference(CodeForge::GitHub, commit)]))
+        .try_into()
+        .unwrap();
+    let file = loaded.reference.unwrap();
+    assert!(!loaded.anonymous_public);
+    assert_eq!(file.source.reference, SkillSourceRef::sha(commit));
+    assert_eq!(
+        file.include,
+        [SkillReferenceEntry::PathGlob(
+            "shared[[]1]/skills/qa-*".to_owned()
+        )]
+    );
+    assert_eq!(
+        file.exclude,
+        [SkillReferenceEntry::Path("shared[1]/skills/old".to_owned())]
+    );
+    assert_eq!(loaded.labels, ["qa-*"]);
+    assert!(imported_skill_references(None).is_empty());
+
+    // An unusable reference is kept so the run reports it under its import file.
+    for (forge, commit_sha) in [(CodeForge::Unknown, commit), (CodeForge::GitHub, "main")] {
+        let [invalid] = imported_skill_references(Some(vec![reference(forge, commit_sha)]))
+            .try_into()
+            .unwrap();
+        assert_eq!(invalid.import_file, "imports/slim.yaml");
+        assert!(invalid.reference.is_err());
+    }
 }

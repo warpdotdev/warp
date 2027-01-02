@@ -1006,9 +1006,21 @@ impl TextLayoutSystem {
         let mut caret_positions = vec![];
         let mut chars_with_missing_glyphs = vec![];
         let mut last_glyph_offset: usize = 0;
+        let mut requested_max_ascent: Option<f32> = None;
+        let mut requested_max_descent: Option<f32> = None;
 
         run_builder.reserve_capacity(layout_line.glyphs.len());
         for glyph in layout_line.glyphs {
+            if let Some((font_ascent, font_descent)) =
+                text_styles_map.requested_ascent_descent(glyph.metadata)
+            {
+                requested_max_ascent = Some(
+                    requested_max_ascent.map_or(font_ascent, |current| current.max(font_ascent)),
+                );
+                requested_max_descent = Some(
+                    requested_max_descent.map_or(font_descent, |current| current.max(font_descent)),
+                );
+            }
             // TODO(daprahamian): when we have time, we should investigate pulling
             // caret position data out of font gdef table. Right now, this impl does
             // not work for certain ligatures
@@ -1060,8 +1072,14 @@ impl TextLayoutSystem {
             font_size: line_style.font_size,
             line_height_ratio: line_style.line_height_ratio,
             baseline_ratio: line_style.baseline_ratio,
-            ascent: layout_line.max_ascent,
-            descent: layout_line.max_descent,
+            // Anchor baseline metrics to the requested primary font's strut rather than
+            // cosmic_text's fallback-inclusive max_ascent/max_descent. Because Line::height() is
+            // fixed to `font_size * line_height_ratio` and Flex rows center-align sibling text
+            // elements, letting a fallback font with extreme table-wide vertical metrics (e.g.
+            // Noto Sans Symbols 2's -630/1000em descender) inflate max_descent shifts the entire
+            // line's baseline upward relative to adjacent text in the same requested font.
+            ascent: requested_max_ascent.unwrap_or(layout_line.max_ascent),
+            descent: requested_max_descent.unwrap_or(layout_line.max_descent),
             clip_config,
             caret_positions,
             chars_with_missing_glyphs,
@@ -1082,6 +1100,7 @@ impl TextLayoutSystem {
     fn build_attrs_list(
         &self,
         text: &str,
+        font_size: f32,
         style_runs: &[(Range<usize>, StyleAndFont)],
         text_styles_map: &mut TextStylesMap,
         str_index_map: &StrIndexMap,
@@ -1114,7 +1133,26 @@ impl TextLayoutSystem {
                 continue;
             };
 
-            let style_index = text_styles_map.insert(style_and_font.style);
+            // Precompute the requested font's (ascent, descent) while font_store is read-locked
+            // here: layout_text holds font_store.write() across create_line, so querying
+            // font_metrics inside create_line would deadlock.
+            let requested_ascent_descent = font_store
+                .db()
+                .with_face_data(id, |font_data, face_index| {
+                    let font_face = owned_ttf_parser::Face::parse(font_data, face_index).ok()?;
+                    let units_per_em = font_face.units_per_em();
+                    if units_per_em == 0 {
+                        return None;
+                    }
+                    let scale = font_size / units_per_em as f32;
+                    let ascent = font_face.ascender() as f32 * scale;
+                    let descent = (-font_face.descender() as f32).max(0.0) * scale;
+                    Some((ascent, descent))
+                })
+                .flatten();
+
+            let style_index =
+                text_styles_map.insert(style_and_font.style, requested_ascent_descent);
 
             attrs_list.add_span(
                 start_byte_index..end_byte_index,
@@ -1322,6 +1360,7 @@ impl platform::TextLayoutSystem for TextLayoutSystem {
         let str_index_map = StrIndexMap::new(&text);
         let attrs_list = self.build_attrs_list(
             text.as_str(),
+            line_style.font_size,
             style_runs,
             &mut text_styles_map,
             &str_index_map,
@@ -1382,8 +1421,13 @@ impl platform::TextLayoutSystem for TextLayoutSystem {
     ) -> TextFrame {
         let mut text_styles_map = TextStylesMap::new();
         let str_index_map = StrIndexMap::new(text);
-        let mut attrs_list =
-            self.build_attrs_list(text, style_runs, &mut text_styles_map, &str_index_map);
+        let mut attrs_list = self.build_attrs_list(
+            text,
+            line_style.font_size,
+            style_runs,
+            &mut text_styles_map,
+            &str_index_map,
+        );
         let mut font_store = self.font_store.write();
 
         let tab_width = line_style.fixed_width_tab_size.unwrap_or(4).into();

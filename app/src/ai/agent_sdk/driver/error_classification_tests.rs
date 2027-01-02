@@ -1,11 +1,16 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
+use warp_cli::agent::Harness;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
 use warp_graphql::platform_error::{PlatformErrorInfo, PlatformErrorMessageFormat};
 
 use super::{classify_driver_error, markdown_code_span};
 use crate::ai::agent::{RenderableAIError, TransientNetworkErrorKind};
 use crate::ai::agent_sdk::driver::environment::{PrepareEnvironmentError, SetupCommandPhase};
+use crate::ai::agent_sdk::driver::environment_checkout_protocol::{
+    CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics,
+};
 use crate::ai::agent_sdk::driver::terminal::{BootstrapError, ShareSessionError};
 use crate::ai::agent_sdk::driver::{AgentDriverError, HarnessSetupStage};
 use crate::server::server_api::ai::TaskGitCredentialsError;
@@ -62,6 +67,7 @@ fn assignment_timeout_and_shell_exit_are_configuration_failures() {
     assert_state_and_code(
         AgentDriverError::from(PrepareEnvironmentError::AssignmentCommandExitedShell {
             command: "./configure".into(),
+            output: None,
         }),
         AgentTaskState::Failed,
         Some(PlatformErrorCode::EnvironmentSetupFailed),
@@ -188,7 +194,46 @@ fn credential_request_error_redacts_internal_cause_from_status() {
     assert_eq!(state, AgentTaskState::Error);
     assert_eq!(update.error_code, Some(PlatformErrorCode::InternalError));
     assert!(update.platform_error.unwrap().retryable);
+    assert_eq!(update.message, "Failed to fetch task git credentials");
     assert!(!update.message.contains(internal));
+}
+
+#[test]
+fn credential_request_error_surfaces_sanitized_category_in_status_message() {
+    use warp_graphql::client::GraphQLError;
+    use warp_isolation_platform::IsolationPlatformError;
+
+    let (state, update) = classify_driver_error(&AgentDriverError::GitCredentialsFetchFailed(
+        TaskGitCredentialsError::Request(
+            IsolationPlatformError::NoIsolationPlatformDetected.into(),
+        ),
+    ));
+    assert_eq!(state, AgentTaskState::Error);
+    assert_eq!(update.error_code, Some(PlatformErrorCode::InternalError));
+    assert!(update.platform_error.unwrap().retryable);
+    assert_eq!(
+        update.message,
+        "Failed to fetch task git credentials (no isolation platform detected)"
+    );
+
+    let secret = "secret-response-body-token";
+    let (state, update) = classify_driver_error(&AgentDriverError::GitCredentialsFetchFailed(
+        TaskGitCredentialsError::Request(
+            GraphQLError::HttpError {
+                status: http::StatusCode::BAD_GATEWAY,
+                body: secret.to_string(),
+            }
+            .into(),
+        ),
+    ));
+    assert_eq!(state, AgentTaskState::Error);
+    assert_eq!(update.error_code, Some(PlatformErrorCode::InternalError));
+    assert!(update.platform_error.unwrap().retryable);
+    assert_eq!(
+        update.message,
+        "Failed to fetch task git credentials (HTTP 502)"
+    );
+    assert!(!update.message.contains(secret));
 }
 
 #[test]
@@ -404,6 +449,7 @@ fn setup_command_failure_without_output_retains_plain_text_fallback() {
 fn setup_command_exited_shell_is_failed_with_env_setup_and_names_command() {
     let (state, update) = classify_driver_error(&AgentDriverError::SetupCommandExitedShell {
         command: "./setup.sh".into(),
+        output: None,
     });
     assert_eq!(state, AgentTaskState::Failed);
     assert_eq!(
@@ -541,6 +587,25 @@ fn conversation_error_classifies_server_stream_failure() {
         Some(PlatformErrorCode::AgentStreamFailure)
     );
     assert!(!update.platform_error.unwrap().retryable);
+}
+
+#[test]
+fn acp_turn_timeout_names_the_harness_without_claiming_a_network_denial() {
+    let (state, update) = classify_driver_error(&AgentDriverError::AcpTurnTimedOut {
+        harness: Harness::Claude,
+        timeout: Duration::from_secs(900),
+    });
+
+    assert_eq!(state, AgentTaskState::Error);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::AgentStreamFailure)
+    );
+    assert!(!update.platform_error.unwrap().retryable);
+    assert_eq!(
+        update.message,
+        "Claude Code did not make progress for 15 minutes. Check that the sandbox can reach your model provider, then retry."
+    );
 }
 
 #[test]
@@ -739,4 +804,105 @@ fn sandbox_deadline_reached_on_free_plan_suggests_upgrading() {
         update.message,
         "Sandbox maximum runtime reached. Upgrade to a paid plan to remove this limit."
     );
+}
+
+#[test]
+fn setup_command_exited_shell_includes_shell_exit_guidance_and_markdown_output() {
+    let error = AgentDriverError::SetupCommandExitedShell {
+        command: "echo '```'".into(),
+        output: Some("```\nfatal: missing tool".into()),
+    };
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    assert!(update.message.contains("exit") && update.message.contains("set -e"));
+    assert!(
+        update
+            .message
+            .contains("Command output:\n```\nfatal: missing tool")
+    );
+
+    let messages = &update.platform_error.as_ref().unwrap().user_facing_messages;
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::PlainText],
+        update.message
+    );
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::Markdown],
+        "The shell exited during setup command ````echo '```'````, so the run could not continue.\n\n    ```\n    fatal: missing tool\n\nCommands that run `exit` or fail under `set -e` terminate the persistent setup shell; run fallible steps in a subshell or check why the command exited. Check the setup commands for this environment."
+    );
+    assert_eq!(
+        crate::ai::agent_sdk::driver::setup_failure_status_update(&error).message,
+        update.message
+    );
+
+    let without_output = AgentDriverError::SetupCommandExitedShell {
+        command: "./setup.sh".into(),
+        output: None,
+    };
+    let (_, plain_update) = classify_driver_error(&without_output);
+    assert!(
+        plain_update
+            .platform_error
+            .unwrap()
+            .user_facing_messages
+            .is_empty()
+    );
+}
+
+#[test]
+fn assignment_command_exited_shell_includes_guidance_and_markdown_output() {
+    let error = AgentDriverError::from(PrepareEnvironmentError::AssignmentCommandExitedShell {
+        command: "./configure".into(),
+        output: Some("config error".into()),
+    });
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    assert!(update.message.contains("assignment command `./configure`"));
+    assert!(update.message.contains("set -e"));
+    assert!(update.message.contains("Command output:\nconfig error"));
+    let messages = &update.platform_error.as_ref().unwrap().user_facing_messages;
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::Markdown],
+        "The shell exited during assignment command `./configure`, so the run could not continue.\n\n    config error\n\nCommands that run `exit` or fail under `set -e` terminate the persistent setup shell; run fallible steps in a subshell or check why the command exited. Check your assignment commands."
+    );
+    assert_eq!(
+        crate::ai::agent_sdk::driver::setup_failure_status_update(&error).message,
+        update.message
+    );
+}
+
+#[test]
+fn clone_repo_missing_credentials_stays_environment_setup_failed_with_guidance() {
+    let error = AgentDriverError::from(PrepareEnvironmentError::CloneRepo {
+        repo_name: "org/private-repo".to_string(),
+        output: Some("remote: Repository not found.".to_string()),
+        identity_diagnostics: CloneFailureIdentityDiagnostics {
+            author: None,
+            credentials: vec![CloneFailureCredentialIdentity {
+                host: "github.com".to_string(),
+                checkout_name: Some("private-repo".to_string()),
+                username: None,
+            }],
+        },
+    });
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    assert!(
+        update.message.contains(
+            "No Git credentials are configured for github.com on this environment or run."
+        )
+    );
+    assert!(update.message.contains("Connect your GitHub integration"));
 }

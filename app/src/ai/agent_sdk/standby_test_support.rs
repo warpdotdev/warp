@@ -235,6 +235,7 @@ pub(super) fn execution_config() -> ExecutionConfiguration {
     ExecutionConfiguration {
         session_agent_messages: None,
         session_lifecycle_events: None,
+        enabled_features: None,
         task_id: "run-id".into(),
         execution_id: "42".into(),
         conversation_id: None,
@@ -247,6 +248,7 @@ pub(super) fn execution_config() -> ExecutionConfiguration {
         mcp_servers_json: "{}".into(),
         skills: Vec::new(),
         factory_skill_dirs: Vec::new(),
+        factory_skill_references: None,
         factory_branch: None,
         computer_use_enabled: false,
         computer_use_model_id: None,
@@ -273,6 +275,7 @@ pub(super) fn assignment(execution_id: &str, clock: &TestClock) -> PrewarmedSand
             ..execution_config()
         }),
         runtime_env: Default::default(),
+        credential_proxy_required: false,
         api_key: "test-run-key".into(),
         expires_at: clock.now() + TimeDelta::minutes(10),
     }
