@@ -130,6 +130,16 @@ pub enum VoiceInputToggledFrom {
     Key { state: KeyState },
 }
 
+/// Whether a voice session toggled from `source` should be committed (its buffered audio kept and
+/// transcribed) rather than aborted when the window loses focus.
+///
+/// Key-toggled sessions are committed because the key release that would normally end them cannot
+/// be observed once another app has focus, so aborting would silently discard the dictation.
+/// Button-toggled sessions stay under explicit user control and are left running.
+pub fn should_commit_on_focus_loss(source: &VoiceInputToggledFrom) -> bool {
+    matches!(source, VoiceInputToggledFrom::Key { .. })
+}
+
 /// Result of a voice recording session.
 #[derive(Debug)]
 pub enum VoiceSessionResult {

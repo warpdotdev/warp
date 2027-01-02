@@ -348,6 +348,8 @@ pub fn init(app: &mut AppContext) {
     #[cfg(feature = "voice_input")]
     app.add_global_action("root_view:abort_voice_input", abort_voice_input);
     #[cfg(feature = "voice_input")]
+    app.add_global_action("root_view:stop_voice_input", stop_voice_input);
+    #[cfg(feature = "voice_input")]
     app.add_action(
         "root_view:maybe_stop_active_voice_input",
         RootView::maybe_stop_active_voice_input,
@@ -1587,6 +1589,22 @@ fn abort_voice_input(_: &(), ctx: &mut AppContext) {
     if voice_input.as_ref(ctx).is_listening() {
         voice_input.update(ctx, |voice_input, _| {
             voice_input.abort_listening();
+        });
+    }
+}
+
+/// Stops an in-progress voice recording and commits the buffered audio for
+/// transcription, as opposed to [`abort_voice_input`] which discards it. Used
+/// when listening must end but the partial transcript should be preserved, such
+/// as on window focus loss.
+#[cfg(feature = "voice_input")]
+fn stop_voice_input(_: &(), ctx: &mut AppContext) {
+    let voice_input = voice_input::VoiceInput::handle(ctx);
+    if voice_input.as_ref(ctx).is_listening() {
+        voice_input.update(ctx, |voice_input, ctx| {
+            if let Err(e) = voice_input.stop_listening(ctx) {
+                report_error!(e.context("Failed to stop voice input on focus loss"));
+            }
         });
     }
 }

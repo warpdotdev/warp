@@ -1,8 +1,9 @@
 use warpui_core::App;
+use warpui_core::event::KeyState;
 
 use super::{
     StartListeningError, VoiceInput, VoiceInputLifecycle, VoiceInputLifecycleState,
-    VoiceInputState, VoiceInputToggledFrom,
+    VoiceInputState, VoiceInputToggledFrom, should_commit_on_focus_loss,
 };
 
 #[test]
@@ -39,6 +40,17 @@ fn lifecycle_cancellation_returns_to_idle() {
     assert!(!lifecycle.complete());
     assert!(!lifecycle.fail());
     assert!(!lifecycle.cancel());
+}
+
+#[test]
+fn key_toggled_session_is_committed_on_focus_loss() {
+    assert!(should_commit_on_focus_loss(&VoiceInputToggledFrom::Key {
+        state: KeyState::Pressed
+    }));
+    assert!(should_commit_on_focus_loss(&VoiceInputToggledFrom::Key {
+        state: KeyState::Released
+    }));
+    assert!(!should_commit_on_focus_loss(&VoiceInputToggledFrom::Button));
 }
 
 #[test]
