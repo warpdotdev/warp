@@ -1158,7 +1158,7 @@ fn construct_plan(
         return Ok(None);
     }
 
-    // This is a quirk to accomodate the global cache scope described above. `spacectl` uses the
+    // This is a quirk to accommodate the global cache scope described above. `spacectl` uses the
     // current working directory to resolve relative cache paths like `./target`. In the global
     // scope, we only care about the non-relative cache paths. To satisfy `spacectl`, we use a
     // throwaway temporary directory for setting up the global cache scope. This creates useless
