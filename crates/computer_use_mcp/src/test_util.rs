@@ -21,6 +21,7 @@ pub(crate) fn test_config() -> ComputerUseMcpConfig {
         settle_delay: Duration::from_millis(500),
         recording: None,
         recording_end_card: false,
+        narration_enabled: false,
         screenshots: None,
     }
 }

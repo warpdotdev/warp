@@ -23,7 +23,7 @@ use std::time::Duration;
 pub use coords::ImageConstraints;
 pub use keys::KeyDialect;
 pub use publish::ScreenshotDestination;
-pub use recording::RecordingDestination;
+pub use recording::{NarrationResponse, RecordingDestination};
 pub use server::ComputerUseMcpServer;
 pub use stdio::run_stdio;
 
@@ -52,6 +52,8 @@ pub struct ComputerUseMcpConfig {
     pub recording: Option<RecordingDestination>,
     /// Whether finalized recordings include the branded end card.
     pub recording_end_card: bool,
+    /// Whether cloud recordings expose the `narrate` tool.
+    pub narration_enabled: bool,
     /// Where reported screenshots are published. `None` disables the `report_screenshot` tool.
     pub screenshots: Option<ScreenshotDestination>,
 }

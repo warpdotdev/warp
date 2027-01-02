@@ -1344,6 +1344,12 @@ fn convert_mcp_tool_call_result(
                     }
                 }
             })
+            // TODO(@Legoben): Keep MCP structuredContent distinct from text in the protobuf.
+            .chain(val.structured_content.map(|content| {
+                result::Result::Text(result::Text {
+                    text: content.to_string(),
+                })
+            }))
             .map(|result| success::Result {
                 result: Some(result),
             })
@@ -1649,6 +1655,21 @@ impl TryFrom<StartRecordingResult> for api::request::input::tool_call_result::Re
             ),
             StartRecordingResult::Cancelled => Err(ConvertToAPITypeError::Ignore),
         }
+    }
+}
+
+impl TryFrom<NarrateResult> for api::request::input::tool_call_result::Result {
+    type Error = ConvertToAPITypeError;
+    fn try_from(result: NarrateResult) -> Result<Self, Self::Error> {
+        use api::narrate_result::Result as Wire;
+        let result = match result {
+            NarrateResult::Recorded => Wire::Success(api::narrate_result::Success {}),
+            NarrateResult::Error(message) => Wire::Error(api::narrate_result::Error { message }),
+            NarrateResult::Cancelled => return Err(ConvertToAPITypeError::Ignore),
+        };
+        Ok(Self::Narrate(api::NarrateResult {
+            result: Some(result),
+        }))
     }
 }
 

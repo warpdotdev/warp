@@ -4134,6 +4134,7 @@ async fn negotiate_session_lifecycle_events(server_api: &ServerApi, task_id: &st
             },
             "taskSecrets": {
                 "__typename": "TaskSecretsOutput",
+                "gateway": null,
                 "secrets": []
             }
         }
@@ -4152,7 +4153,7 @@ async fn negotiate_session_lifecycle_events(server_api: &ServerApi, task_id: &st
             .create()
     };
     server_api
-        .get_execution_bootstrap(task_id, "1", "workload-token".into(), false)
+        .get_execution_bootstrap(task_id, "1", "workload-token".into(), false, false)
         .await
         .unwrap();
     request.assert();

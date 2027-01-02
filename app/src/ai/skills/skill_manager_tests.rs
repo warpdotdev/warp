@@ -47,6 +47,7 @@ fn get_skills_for_working_directory_scopes_subdirectory_skills() {
         LocalOrRemotePath::Local(frontend_dir.join(".agents/skills/frontend-skill/SKILL.md"));
 
     let root_skill = ParsedSkill {
+        referenced_source: None,
         name: "root-skill".to_string(),
         description: "A root skill".to_string(),
         path: root_skill_path.clone(),
@@ -57,6 +58,7 @@ fn get_skills_for_working_directory_scopes_subdirectory_skills() {
     };
 
     let frontend_skill = ParsedSkill {
+        referenced_source: None,
         name: "frontend-skill".to_string(),
         description: "A frontend skill".to_string(),
         path: frontend_skill_path.clone(),
@@ -180,6 +182,7 @@ fn deleting_home_directory_preserves_skills_registered_outside_it() {
         let home_dir = LocalOrRemotePath::Local(home);
         let home_path = home_dir.join(".agents/skills/personal/SKILL.md");
         let external = ParsedSkill {
+            referenced_source: None,
             name: "selected".into(),
             description: "selected".into(),
             content: "selected".into(),
@@ -192,6 +195,7 @@ fn deleting_home_directory_preserves_skills_registered_outside_it() {
             manager.add_home_tier_skills(vec![
                 external,
                 ParsedSkill {
+                    referenced_source: None,
                     name: "personal".into(),
                     description: "personal".into(),
                     content: "personal".into(),
@@ -236,6 +240,7 @@ fn cloud_skill_scope_uses_fallback_cwd_and_home_tier_global_skills() {
         let nested_path = nested.join(".agents/skills/nested/SKILL.md");
         let selected_path = workspace.join("global/.agents/skills/selected/SKILL.md");
         let skill = |name: &str, path: LocalOrRemotePath, scope| ParsedSkill {
+            referenced_source: None,
             name: name.into(),
             description: name.into(),
             content: name.into(),
@@ -332,6 +337,7 @@ fn get_skills_for_working_directory_lists_a_home_tier_project_skill_once() {
         let temp = TempDir::new().unwrap();
         let repo = LocalOrRemotePath::Local(dunce::canonicalize(temp.path()).unwrap());
         let shared = ParsedSkill {
+            referenced_source: None,
             name: "shared".into(),
             description: "shared".into(),
             content: "shared".into(),
@@ -545,6 +551,7 @@ fn get_skills_for_working_directory_name_collision_returns_both() {
     let subdir_skill_path = LocalOrRemotePath::Local(subdir.join(".agents/skills/deploy/SKILL.md"));
 
     let root_skill = ParsedSkill {
+        referenced_source: None,
         name: "deploy".to_string(),
         description: "Root deploy".to_string(),
         path: root_skill_path.clone(),
@@ -555,6 +562,7 @@ fn get_skills_for_working_directory_name_collision_returns_both() {
     };
 
     let subdir_skill = ParsedSkill {
+        referenced_source: None,
         name: "deploy".to_string(),
         description: "Subdir deploy".to_string(),
         path: subdir_skill_path.clone(),
@@ -649,6 +657,7 @@ fn cloud_environment_skills_always_included() {
     let skill_b_path = LocalOrRemotePath::Local(repo_b.join(".agents/skills/deploy/SKILL.md"));
 
     let skill_a = ParsedSkill {
+        referenced_source: None,
         name: "build".to_string(),
         description: "Repo A skill".to_string(),
         path: skill_a_path.clone(),
@@ -659,6 +668,7 @@ fn cloud_environment_skills_always_included() {
     };
 
     let skill_b = ParsedSkill {
+        referenced_source: None,
         name: "deploy".to_string(),
         description: "Repo B skill".to_string(),
         path: skill_b_path.clone(),
@@ -757,7 +767,6 @@ description: Test skill with variables
 ---
 
 Run `{{warp_cli_binary_name}}` to connect to {{warp_server_url}}.
-Use `{{warpctrl_binary_name}}` from {{warpctrl_wrapper_path}}.
 "#,
     )
     .unwrap();
@@ -771,12 +780,6 @@ Use `{{warpctrl_binary_name}}` from {{warpctrl_wrapper_path}}.
     let expected_url = ChannelState::server_root_url();
     assert!(skill.content.contains(&format!(
         "Run `{expected_cli}` to connect to {expected_url}."
-    )));
-    let expected_warpctrl = ChannelState::channel().warpctrl_command_name();
-    let expected_wrapper = resources_dir.join("bin").join(expected_warpctrl);
-    assert!(skill.content.contains(&format!(
-        "Use `{expected_warpctrl}` from {}.",
-        expected_wrapper.display()
     )));
 }
 
@@ -889,11 +892,9 @@ fn test_build_bundled_skill_context() {
     let skill_dir = resources_dir.join("bundled/skills/test-skill");
     let context = build_bundled_skill_context(resources_dir, &skill_dir);
 
-    assert_eq!(context.len(), 13);
+    assert_eq!(context.len(), 11);
     assert!(context.contains_key("warp_server_url"));
     assert!(context.contains_key("warp_cli_binary_name"));
-    assert!(context.contains_key("warpctrl_binary_name"));
-    assert!(context.contains_key("warpctrl_wrapper_path"));
     assert!(context.contains_key("warp_url_scheme"));
     assert!(context.contains_key("settings_file_path"));
     assert!(context.contains_key("keybindings_file_path"));
@@ -946,18 +947,6 @@ fn test_build_bundled_skill_context() {
         ChannelState::channel().cli_command_name()
     );
     assert_eq!(
-        context.get("warpctrl_binary_name").unwrap(),
-        ChannelState::channel().warpctrl_command_name()
-    );
-    assert_eq!(
-        context.get("warpctrl_wrapper_path").unwrap(),
-        &resources_dir
-            .join("bin")
-            .join(ChannelState::channel().warpctrl_command_name())
-            .display()
-            .to_string()
-    );
-    assert_eq!(
         context.get("warp_url_scheme").unwrap(),
         ChannelState::url_scheme()
     );
@@ -977,6 +966,7 @@ fn test_build_bundled_skill_context() {
 
 fn bundled_test_skill(id: &str, description: &str) -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         name: id.to_owned(),
         description: description.to_owned(),
         path: LocalOrRemotePath::Local(format!("/bundled/skills/{id}/SKILL.md").into()),
@@ -996,6 +986,7 @@ fn remote_test_path(host_id: &HostId, path: &str) -> LocalOrRemotePath {
 
 fn make_remote_home_skill(host_id: &HostId, name: &str, content: &str) -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         name: name.to_string(),
         description: format!("{name} remote home skill"),
         path: remote_test_path(
@@ -1011,6 +1002,7 @@ fn make_remote_home_skill(host_id: &HostId, name: &str, content: &str) -> Parsed
 
 fn make_remote_skill(host_id: &HostId, name: &str) -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         name: name.to_string(),
         description: format!("{name} remote skill"),
         path: LocalOrRemotePath::Remote(RemotePath::new(
@@ -1042,6 +1034,7 @@ fn get_skills_for_working_directory_respects_location() {
     ));
 
     let local_home_skill = ParsedSkill {
+        referenced_source: None,
         name: "local-home".to_string(),
         description: "local home skill".to_string(),
         path: home_dir.join(".agents/skills/local-home/SKILL.md"),
@@ -1051,6 +1044,7 @@ fn get_skills_for_working_directory_respects_location() {
         scope: SkillScope::Home,
     };
     let local_project_skill = ParsedSkill {
+        referenced_source: None,
         name: "local-project".to_string(),
         description: "local project skill".to_string(),
         path: local_project_dir.join(".agents/skills/local-project/SKILL.md"),
@@ -1064,6 +1058,7 @@ fn get_skills_for_working_directory_respects_location() {
     let bundled_skill = bundled_test_skill("bundled", "bundled skill");
     // A bundled skill from the remote host's daemon-pushed catalog.
     let remote_bundled_skill = ParsedSkill {
+        referenced_source: None,
         name: "remote-bundled".to_string(),
         description: "remote bundled skill".to_string(),
         path: LocalOrRemotePath::Remote(RemotePath::new(
@@ -1266,13 +1261,13 @@ fn feature_gated_bundled_skill_is_listed_only_when_enabled() {
         app.add_singleton_model(WarpManagedPathsWatcher::new_for_testing);
         let handle = app.add_singleton_model(SkillManager::new);
         let bundled_skills_guard = FeatureFlag::BundledSkills.override_enabled(true);
-        let warp_control_cli = FeatureFlag::WarpControlCli.override_enabled(false);
+        let factory_mcp = FeatureFlag::FactoryMcp.override_enabled(false);
 
         handle.update(&mut app, |manager, _| {
             manager.add_bundled_skill_for_testing(
-                "warpctrl",
-                bundled_test_skill("warpctrl", "Control Warp"),
-                BundledSkillActivation::RequiresFeature(FeatureFlag::WarpControlCli),
+                "factory-mcp",
+                bundled_test_skill("factory-mcp", "Factory MCP"),
+                BundledSkillActivation::RequiresFeature(FeatureFlag::FactoryMcp),
             );
             manager.add_bundled_skill_for_testing(
                 "always",
@@ -1288,11 +1283,11 @@ fn feature_gated_bundled_skill_is_listed_only_when_enabled() {
                 .map(|skill| skill.name)
                 .collect::<HashSet<_>>()
         });
-        assert!(!disabled_names.contains("warpctrl"));
+        assert!(!disabled_names.contains("factory-mcp"));
         assert!(disabled_names.contains("always"));
 
-        drop(warp_control_cli);
-        let warp_control_cli_enabled = FeatureFlag::WarpControlCli.override_enabled(true);
+        drop(factory_mcp);
+        let factory_mcp_enabled = FeatureFlag::FactoryMcp.override_enabled(true);
         let enabled_names = handle.read(&app, |manager, ctx| {
             manager
                 .get_skills_for_working_directory(None, ctx)
@@ -1300,9 +1295,9 @@ fn feature_gated_bundled_skill_is_listed_only_when_enabled() {
                 .map(|skill| skill.name)
                 .collect::<HashSet<_>>()
         });
-        assert!(enabled_names.contains("warpctrl"));
+        assert!(enabled_names.contains("factory-mcp"));
         assert!(enabled_names.contains("always"));
-        drop(warp_control_cli_enabled);
+        drop(factory_mcp_enabled);
         drop(bundled_skills_guard);
     });
 }
@@ -1356,26 +1351,6 @@ fn tui_migration_skill_has_tui_only_activation() {
     ));
 }
 #[test]
-fn warp_control_bundled_skill_activations_track_warp_control_feature() {
-    App::test((), |app| async move {
-        let settings = app.add_singleton_model(AISettings::new_with_defaults);
-        let warp_control_cli = FeatureFlag::WarpControlCli.override_enabled(false);
-        let activations = ["warpctrl"]
-            .map(|skill_id| activation_for_bundled_skill(skill_id, Path::new("/resources")));
-        for activation in &activations {
-            assert!(!settings.read(&app, |_, ctx| activation.is_enabled(ctx)));
-        }
-
-        drop(warp_control_cli);
-        let warp_control_cli_enabled = FeatureFlag::WarpControlCli.override_enabled(true);
-        for activation in &activations {
-            assert!(settings.read(&app, |_, ctx| activation.is_enabled(ctx)));
-        }
-        drop(warp_control_cli_enabled);
-    });
-}
-
-#[test]
 fn factory_mcp_bundled_skill_activation_tracks_factory_mcp_feature() {
     assert!(matches!(
         activation_for_bundled_skill("factory-mcp", Path::new("/resources")),
@@ -1397,8 +1372,8 @@ fn factory_mcp_bundled_skill_activation_tracks_factory_mcp_feature() {
 }
 
 #[test]
-fn warp_control_direct_read_respects_warp_control_feature() {
-    let reference = SkillReference::BundledSkillId("warpctrl".to_owned());
+fn feature_gated_bundled_skill_direct_read_respects_feature_flag() {
+    let reference = SkillReference::BundledSkillId("factory-mcp".to_owned());
 
     App::test((), |mut app| async move {
         app.add_singleton_model(DirectoryWatcher::new);
@@ -1408,13 +1383,13 @@ fn warp_control_direct_read_respects_warp_control_feature() {
         app.add_singleton_model(HomeDirectoryWatcher::new_for_test);
         app.add_singleton_model(WarpManagedPathsWatcher::new_for_testing);
         let handle = app.add_singleton_model(SkillManager::new);
-        let warp_control_cli = FeatureFlag::WarpControlCli.override_enabled(false);
+        let factory_mcp = FeatureFlag::FactoryMcp.override_enabled(false);
 
         handle.update(&mut app, |manager, _| {
             manager.add_bundled_skill_for_testing(
-                "warpctrl",
-                bundled_test_skill("warpctrl", "Control Warp"),
-                BundledSkillActivation::RequiresFeature(FeatureFlag::WarpControlCli),
+                "factory-mcp",
+                bundled_test_skill("factory-mcp", "Factory MCP"),
+                BundledSkillActivation::RequiresFeature(FeatureFlag::FactoryMcp),
             );
         });
 
@@ -1425,12 +1400,12 @@ fn warp_control_direct_read_respects_warp_control_feature() {
             manager.active_skill_by_reference(&reference, ctx).is_none()
         }));
 
-        drop(warp_control_cli);
-        let warp_control_cli_enabled = FeatureFlag::WarpControlCli.override_enabled(true);
+        drop(factory_mcp);
+        let factory_mcp_enabled = FeatureFlag::FactoryMcp.override_enabled(true);
         assert!(handle.read(&app, |manager, ctx| {
             manager.active_skill_by_reference(&reference, ctx).is_some()
         }));
-        drop(warp_control_cli_enabled);
+        drop(factory_mcp_enabled);
     });
 }
 #[test]
@@ -1742,6 +1717,7 @@ fn make_skill(name: &str, provider_dir: &str) -> ParsedSkill {
         .join("SKILL.md");
     let path = LocalOrRemotePath::Local(local_path);
     ParsedSkill {
+        referenced_source: None,
         name: name.to_string(),
         description: format!("{name} skill"),
         path: path.clone(),

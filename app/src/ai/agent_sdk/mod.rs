@@ -22,7 +22,9 @@ use cloud_objects::ids::{ServerId, SyncId};
 pub use driver::AgentDriver;
 use driver::AgentDriverError;
 use driver::agent_setup::configured_skills::{self, merge_skill_dirs};
-use driver::git_credentials::restricted::{CredentialStoreGuard, ManagedStoreOwner};
+use driver::git_credentials::restricted::{
+    CredentialStoreGuard, ManagedStoreOwner, RunGitHubCredentialMode,
+};
 pub(crate) use driver::harness::{ClaudeHarness, task_env_vars, validate_cli_installed};
 use telemetry::CliTelemetryEvent;
 use tracing::Instrument as _;
@@ -130,6 +132,8 @@ mod telemetry;
 mod test_support;
 mod text_layout;
 mod transport_report;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub(crate) mod verified_commit;
 
 /// Prints a non-blocking warning to stderr when the CLI is invoked with a team-scoped API key.
 fn maybe_warn_team_api_key(ctx: &AppContext) {
@@ -735,7 +739,11 @@ fn build_execution_task_and_options(
         task_id: Some(task_id),
         execution_id: Some(execution_id.to_owned()),
         use_factory_repositories,
-        github_credential_mode: GitHubCredentialMode::Legacy,
+        bundled_harness_skill_exclusions:
+            driver::harness::BundledHarnessSkillExclusions::from_enabled_features(
+                config.enabled_features.as_deref().unwrap_or(&[]),
+            ),
+        github_credential_mode: RunGitHubCredentialMode::Legacy,
         credential_store_owner: None,
         experimental: None,
         parent_run_id: config.parent_run_id.map(|id| id.into_inner()),
@@ -743,6 +751,7 @@ fn build_execution_task_and_options(
         idle_on_complete,
         idle_on_fail,
         secrets: Default::default(),
+        gateway: None,
         environment_variables: HashMap::new(),
         resume: None,
         cloud_providers: Vec::new(),
@@ -762,6 +771,9 @@ fn build_execution_task_and_options(
             workspace.factory_skill_dirs = Some(factory_skill_dirs);
             workspace.definition_skill_dirs = Some(definition_skill_dirs);
             workspace.factory_definition_sha = factory_definition_sha;
+            workspace.imported_skill_references =
+                execution_config::imported_skill_references(config.factory_skill_references);
+            workspace.assignment_commands = config.assignment_commands.unwrap_or_default();
             workspace
         },
         computer_use_config: harness_takes_computer_use_config(selected_harness).then(|| {
@@ -897,6 +909,7 @@ struct ExecutionTaskData {
     config: ExecutionConfiguration,
     repository_contract: RepositoryContract,
     secrets: HashMap<String, ManagedSecretValue>,
+    gateway: Option<driver::gateway::ResolvedGateway>,
     attachments: anyhow::Result<Vec<TaskAttachment>>,
 }
 
@@ -1036,6 +1049,7 @@ impl AgentDriverRunner {
                     execution_data,
                 )
                 .await?;
+
 
             // Update the effective task ID so errors are reported correctly.
             // This only matters if we created a task ID locally.
@@ -1223,6 +1237,9 @@ impl AgentDriverRunner {
         task_id: &str,
         execution_id: &str,
     ) -> Result<ExecutionTaskData, AgentDriverError> {
+        let require_instances = RunGitHubCredentialMode::from_environment()
+            .map_err(AgentDriverError::ConfigBuildFailed)?
+            == RunGitHubCredentialMode::RestrictedPerHost;
         let supports_deferred_repositories = FeatureFlag::FactoryDeferredRepositories.is_enabled();
         let use_factory_repositories = factory_repository_contract(
             task_id.parse().ok(),
@@ -1247,6 +1264,7 @@ impl AgentDriverRunner {
                     execution_id,
                     workload_token.clone(),
                     supports_deferred_repositories,
+                    require_instances,
                 )
             },
             retry::is_transient_graphql_or_http_error,
@@ -1261,11 +1279,19 @@ impl AgentDriverRunner {
         )
         .await
         .map_err(AgentDriverError::ConfigBuildFailed)?;
-        let secrets = if no_isolation {
-            HashMap::new()
+        let (secrets, gateway) = if no_isolation {
+            (HashMap::new(), None)
         } else {
-            convert_task_secrets(data.secrets.map_err(AgentDriverError::SecretsFetchFailed)?)
-                .map_err(AgentDriverError::SecretsFetchFailed)?
+            let data = data.secrets.map_err(AgentDriverError::SecretsFetchFailed)?;
+            let gateway = data
+                .gateway
+                .map(TryInto::try_into)
+                .transpose()
+                .map_err(AgentDriverError::ConfigBuildFailed)?;
+            (
+                convert_task_secrets(data.secrets).map_err(AgentDriverError::SecretsFetchFailed)?,
+                gateway,
+            )
         };
         Ok(ExecutionTaskData {
             server_api: api,
@@ -1275,6 +1301,7 @@ impl AgentDriverRunner {
                 use_factory_repositories,
             },
             secrets,
+            gateway,
             attachments: data.attachments,
         })
     }
@@ -1328,7 +1355,8 @@ impl AgentDriverRunner {
         task_id_str: &str,
         configure_git_credentials_with_github: bool,
         use_factory_repositories: bool,
-        github_credential_mode: GitHubCredentialMode,
+        github_credential_mode: RunGitHubCredentialMode,
+        execution: Option<&ExecutionConfiguration>,
     ) -> Result<(), AgentDriverError> {
         Self::bootstrap_task_git_authentication(
             foreground,
@@ -1336,6 +1364,7 @@ impl AgentDriverRunner {
             configure_git_credentials_with_github,
             use_factory_repositories,
             github_credential_mode,
+            execution,
         )
         .await?;
         driver::git_credentials::ensure_default_git_identity();
@@ -1347,9 +1376,21 @@ impl AgentDriverRunner {
         task_id_str: &str,
         configure_git_credentials_with_github: bool,
         use_factory_repositories: bool,
-        github_credential_mode: GitHubCredentialMode,
+        github_credential_mode: RunGitHubCredentialMode,
+        execution: Option<&ExecutionConfiguration>,
     ) -> Result<(), AgentDriverError> {
-        if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+        if github_credential_mode.is_restricted() {
+            let expected = if github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost {
+                Some(
+                    execution
+                        .map(execution_config::credential_repositories)
+                        .transpose()
+                        .map_err(AgentDriverError::ConfigBuildFailed)?
+                        .unwrap_or_default(),
+                )
+            } else {
+                None
+            };
             let ai_client = foreground
                 .spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get_ai_client())
                 .await?;
@@ -1357,6 +1398,7 @@ impl AgentDriverRunner {
                 task_id_str,
                 &ai_client,
                 use_factory_repositories,
+                expected.as_deref(),
             )
             .await
             .map_err(AgentDriverError::GitCredentialsFetchFailed);
@@ -1522,10 +1564,15 @@ impl AgentDriverRunner {
                     std::env::var_os(FACTORY_ID_ENV),
                 )
             });
-        let github_credential_mode = driver::git_credentials::credential_mode(
-            std::env::var("WARP_GITHUB_CREDENTIAL_MODE").ok().as_deref(),
-        )
-        .map_err(AgentDriverError::ConfigBuildFailed)?;
+        let github_credential_mode = RunGitHubCredentialMode::from_environment()
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
+        if github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost
+            && args.task_id.is_none()
+        {
+            return Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+                "Per-host GitHub credentials require a remote task"
+            )));
+        }
         if let Some(task_id_str) = args.task_id.as_ref() {
             Self::bootstrap_git_credentials_for_task(
                 foreground,
@@ -1533,6 +1580,7 @@ impl AgentDriverRunner {
                 args.configure_git_credentials_with_github,
                 use_factory_repositories,
                 github_credential_mode,
+                execution_data.as_ref().map(|data| &data.config),
             )
             .await?;
         }
@@ -1541,6 +1589,7 @@ impl AgentDriverRunner {
             config,
             repository_contract,
             secrets,
+            gateway,
             attachments,
         }) = execution_data
         {
@@ -1579,6 +1628,7 @@ impl AgentDriverRunner {
                 .map_err(AgentDriverError::ConfigBuildFailed)?;
             options.github_credential_mode = github_credential_mode;
             options.team_scope = agent_driver_team_scope;
+            options.gateway = gateway;
             let task_id = options
                 .task_id
                 .ok_or(AgentDriverError::InvalidRuntimeState)?;
@@ -1644,6 +1694,7 @@ impl AgentDriverRunner {
                     task_id,
                     execution_id: args.execution_id.clone(),
                     use_factory_repositories,
+                    bundled_harness_skill_exclusions: Default::default(),
                     github_credential_mode,
                     credential_store_owner: None,
                     experimental: None,
@@ -1652,6 +1703,7 @@ impl AgentDriverRunner {
                     idle_on_complete: args.idle_on_complete.map(|d| d.into()),
                     idle_on_fail: args.effective_idle_on_fail().map(|d| d.into()),
                     secrets: Default::default(),
+                    gateway: None,
                     environment_variables: HashMap::new(),
                     resume: None,
                     cloud_providers: Vec::new(),
@@ -1800,7 +1852,7 @@ impl AgentDriverRunner {
             .map_err(AgentDriverError::ConfigBuildFailed)?;
         Self::set_ambient_agent_task_id(foreground, Some(task_id)).await?;
         driver_options.task_id = Some(task_id);
-        driver_options.github_credential_mode = mode;
+        driver_options.github_credential_mode = RunGitHubCredentialMode::Legacy;
         if servers.values().any(|server| {
             server.get("warp_id").and_then(serde_json::Value::as_str) == Some("github")
         }) {
@@ -1893,7 +1945,7 @@ impl AgentDriverRunner {
                 move |_, ctx| {
                     let task_secrets = ManagedSecretManager::handle(ctx)
                         .as_ref(ctx)
-                        .get_task_secrets(task_id_str);
+                        .get_task_startup_secrets(task_id_str);
                     let server_api = ServerApiProvider::handle(ctx).as_ref(ctx).get();
                     (task_secrets, server_api)
                 }
@@ -1981,7 +2033,7 @@ impl AgentDriverRunner {
             }
         }
 
-        let secrets = match secrets_result {
+        let warp_managed_secrets::TaskStartupData { secrets, gateway } = match secrets_result {
             Ok(secrets) => secrets,
             Err(err) => {
                 // Ignore errors due to running in a non-isolated environment.
@@ -2060,6 +2112,10 @@ impl AgentDriverRunner {
         driver_options.task_id = parsed_task_id;
         driver_options.parent_run_id = parent_run_id;
         driver_options.experimental = experimental;
+        driver_options.gateway = gateway
+            .map(TryInto::try_into)
+            .transpose()
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
         driver_options.secrets = secrets;
         // The server-reported task scope is authoritative for the headless window this run
         // creates; it supersedes whatever scope was resolved from CLI args before the task was
@@ -2352,6 +2408,13 @@ fn launch_command(
     let requires_auth = command_requires_auth(&command);
 
     if !requires_auth {
+        if matches!(command, CliCommand::Login) {
+            return ensure_iap_then(ctx, move |ctx| {
+                if let Err(err) = dispatch_command(ctx, command, global_options) {
+                    report_fatal_error(err, ctx);
+                }
+            });
+        }
         return dispatch_command(ctx, command, global_options);
     }
 
@@ -2379,26 +2442,27 @@ pub fn authenticate_then_execute(
         return Err(anyhow::anyhow!("You are not logged in. {}", login_hint));
     };
 
-    // On staging the warp-server is fronted by IAP, so establish an IAP token
-    // before *any* warp-server request.
+    let login_hint = login_hint.to_owned();
+    ensure_iap_then(ctx, move |ctx| {
+        authenticate_and_execute(ctx, parent_span, authentication, login_hint, execute);
+    })
+}
+
+fn ensure_iap_then(
+    ctx: &mut AppContext,
+    on_ready: impl FnOnce(&mut AppContext) + 'static,
+) -> anyhow::Result<()> {
+    let parent_span = tracing::Span::current();
     let iap = IapManager::handle(ctx);
     if !iap.as_ref(ctx).is_enabled() || iap.as_ref(ctx).has_valid_token() {
-        authenticate_and_execute(
-            ctx,
-            parent_span,
-            authentication,
-            login_hint.to_owned(),
-            execute,
-        );
+        on_ready(ctx);
         return Ok(());
     }
 
-    let mut execute = Some(execute);
+    let mut on_ready = Some(on_ready);
     let mut handled = false;
-    let parent_span_for_iap = parent_span.clone();
-    let login_hint = login_hint.to_owned();
     ctx.subscribe_to_model(&iap, move |_, event, ctx| {
-        let _guard = parent_span_for_iap.enter();
+        let _guard = parent_span.enter();
         if handled {
             return;
         }
@@ -2407,19 +2471,13 @@ pub fn authenticate_then_execute(
                 if IapManager::handle(ctx).as_ref(ctx).has_valid_token() =>
             {
                 handled = true;
-                if let Some(execute) = execute.take() {
-                    authenticate_and_execute(
-                        ctx,
-                        parent_span.clone(),
-                        authentication.clone(),
-                        login_hint.clone(),
-                        execute,
-                    );
+                if let Some(on_ready) = on_ready.take() {
+                    on_ready(ctx);
                 }
             }
             IapManagerEvent::AccessUnavailable => {
                 handled = true;
-                execute = None;
+                on_ready = None;
                 report_fatal_error(
                     anyhow::anyhow!("Timed out establishing IAP access to warp-server."),
                     ctx,
@@ -2470,6 +2528,14 @@ fn authenticate_and_execute(
                     format!("Your credentials are invalid. {} If it appears that you are already logged in, log out and log in again.", login_hint)
                 };
                 report_fatal_error(anyhow::anyhow!(message), ctx);
+            }
+            AuthManagerEvent::SsoRequired => {
+                dispatched = true;
+                execute_once = None;
+                report_fatal_error(
+                    anyhow::anyhow!("Your organization requires SSO. {login_hint}"),
+                    ctx,
+                );
             }
             AuthManagerEvent::AuthFailed(err) => {
                 dispatched = true;
@@ -2532,6 +2598,7 @@ fn resolve_orchestration_harness_label() -> &'static str {
         Some(Harness::Gemini) => "gemini",
         Some(Harness::Pi) => "pi",
         Some(Harness::Codex) => "codex",
+        Some(Harness::Antigravity) => "antigravity",
         Some(Harness::Unknown) | None => "unknown",
     }
 }
@@ -2653,6 +2720,9 @@ fn command_to_telemetry_event(command: &CliCommand) -> CliTelemetryEvent {
             FederateCommand::IssueGcpToken(_) => CliTelemetryEvent::FederateIssueGcpToken,
         },
         CliCommand::HarnessSupport(args) => match &args.command {
+            HarnessSupportCommand::SynthesizeNarration => {
+                CliTelemetryEvent::HarnessSupportNarration
+            }
             HarnessSupportCommand::Ping => CliTelemetryEvent::HarnessSupportPing,
             HarnessSupportCommand::ReportArtifact(report_args) => match &report_args.command {
                 ReportArtifactCommand::PullRequest(_) => {

@@ -26,7 +26,9 @@ async fn invalid_capture_is_deleted_with_its_log() {
         completion_status: RecordingCompletionStatus::Completed,
     };
 
-    assert!(prepare_recording(&output, &[], 15, false).await.is_err());
+    let (handle, _) = crate::RecordingHandle::new_test(16, 16);
+    let log = RecordingActionLog::new(crate::Target::Screen, handle.geometry());
+    assert!(prepare_recording(&output, &log, 15, false).await.is_err());
 
     assert!(!raw.exists());
     assert!(!capture_log.exists());

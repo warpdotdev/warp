@@ -301,6 +301,7 @@ impl ManagedSecretsClient for ServerApi {
             input: TaskSecretsInput {
                 task_id: cynic::Id::new(task_id),
                 workload_token,
+                include_gateway: Some(false),
             },
             request_context: get_request_context(),
         };
@@ -308,6 +309,25 @@ impl ManagedSecretsClient for ServerApi {
         let response = self.send_graphql_request(operation, None).await?;
 
         task_secrets_from_result(response.task_secrets)
+    }
+
+    async fn get_task_startup_secrets(
+        &self,
+        task_id: String,
+        workload_token: String,
+    ) -> Result<warp_managed_secrets::client::TaskStartupSecrets> {
+        let variables = TaskSecretsVariables {
+            input: TaskSecretsInput {
+                task_id: cynic::Id::new(task_id),
+                workload_token,
+                include_gateway: Some(true),
+            },
+            request_context: get_request_context(),
+        };
+        let response = self
+            .send_graphql_request(TaskSecrets::build(variables), None)
+            .await?;
+        task_startup_secrets_from_result(response.task_secrets)
     }
 
     async fn issue_task_identity_token(
@@ -358,12 +378,23 @@ impl ManagedSecretsClient for ServerApi {
 pub(super) fn task_secrets_from_result(
     result: TaskSecretsResult,
 ) -> Result<HashMap<String, ManagedSecretValue>> {
+    task_startup_secrets_from_result(result).map(|data| data.secrets)
+}
+
+pub(super) fn task_startup_secrets_from_result(
+    result: TaskSecretsResult,
+) -> Result<warp_managed_secrets::client::TaskStartupSecrets> {
     match result {
-        TaskSecretsResult::TaskSecretsOutput(output) => Ok(output
-            .secrets
-            .into_iter()
-            .map(|entry| (entry.name, entry.value))
-            .collect()),
+        TaskSecretsResult::TaskSecretsOutput(output) => {
+            Ok(warp_managed_secrets::client::TaskStartupSecrets {
+                gateway: output.gateway,
+                secrets: output
+                    .secrets
+                    .into_iter()
+                    .map(|entry| (entry.name, entry.value))
+                    .collect(),
+            })
+        }
         TaskSecretsResult::UserFacingError(error) => {
             Err(anyhow!(get_user_facing_error_message(error)))
         }

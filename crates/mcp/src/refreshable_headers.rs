@@ -223,6 +223,7 @@ fn parse_header(name: &str, value: &str) -> Result<(HeaderName, HeaderValue), In
 pub(crate) struct RefreshableHeaderClient<C> {
     http_client: C,
     headers: RefreshableHeaders,
+    omit_authorization: bool,
 }
 
 impl<C> RefreshableHeaderClient<C>
@@ -233,7 +234,15 @@ where
         Self {
             http_client,
             headers,
+            omit_authorization: false,
         }
+    }
+
+    /// Leaves `Authorization` to the wrapped client (for example an OAuth `AuthClient`) so
+    /// refreshable headers cannot append a duplicate `Authorization` header.
+    pub(crate) fn without_authorization(mut self) -> Self {
+        self.omit_authorization = true;
+        self
     }
 
     async fn call_with_current_headers<T, F, Fut>(
@@ -245,7 +254,10 @@ where
         F: Fn(HashMap<HeaderName, HeaderValue>) -> Fut,
         Fut: Future<Output = Result<T, StreamableHttpError<C::Error>>>,
     {
-        let with_current = |current: HashMap<HeaderName, HeaderValue>| {
+        let with_current = |mut current: HashMap<HeaderName, HeaderValue>| {
+            if self.omit_authorization {
+                current.remove(&http::header::AUTHORIZATION);
+            }
             let mut headers = custom_headers.clone();
             headers.extend(current);
             headers

@@ -12,9 +12,12 @@ fn renewal_negotiation_omits_new_schema_fields_on_legacy_servers() {
     let variables = |renewal: bool| PrewarmedSandboxConfigVariables {
         input: PrewarmedSandboxConfigInput {
             standby_credential_renewal_contract_version: renewal.then_some(1),
+            supports_code_forge_instances: renewal.then_some(true),
             sandbox_id: "sandbox".into(),
-            github_credential_contract_version: Some(1),
+            github_credential_contract_version: Some(if renewal { 2 } else { 1 }),
             runner_preparation_contract_version: Some(1),
+            supports_credential_proxy: None,
+            supports_assignment_commands: Some(true),
             supports_deferred_repositories: Some(true),
             supports_agent_hooks: Some(true),
             supports_deferred_agent_hooks: Some(true),
@@ -28,9 +31,18 @@ fn renewal_negotiation_omits_new_schema_fields_on_legacy_servers() {
             .contains("standbyCredentialRenewalContractVersion")
     );
     assert!(current.query.contains("standbyAssignmentMarginSeconds"));
+    let current = serde_json::to_value(current).unwrap();
     assert_eq!(
-        serde_json::to_value(current).unwrap()["variables"]["input"]["standbyCredentialRenewalContractVersion"],
+        current["variables"]["input"]["standbyCredentialRenewalContractVersion"],
         1
+    );
+    assert_eq!(
+        current["variables"]["input"]["githubCredentialContractVersion"],
+        2
+    );
+    assert_eq!(
+        current["variables"]["input"]["supportsCodeForgeInstances"],
+        true
     );
     let legacy = PrewarmedSandboxConfig::build_with_renewal(variables(false), false).unwrap();
     assert!(
@@ -39,9 +51,15 @@ fn renewal_negotiation_omits_new_schema_fields_on_legacy_servers() {
             .contains("standbyCredentialRenewalContractVersion")
     );
     assert!(!legacy.query.contains("standbyAssignmentMarginSeconds"));
+    let legacy = serde_json::to_value(legacy).unwrap();
     assert!(
-        serde_json::to_value(legacy).unwrap()["variables"]["input"]
+        legacy["variables"]["input"]
             .get("standbyCredentialRenewalContractVersion")
+            .is_none()
+    );
+    assert!(
+        legacy["variables"]["input"]
+            .get("supportsCodeForgeInstances")
             .is_none()
     );
 }
@@ -51,9 +69,12 @@ fn serializes_configuration_mutation_without_workload_token_input() {
     let operation = PrewarmedSandboxConfig::build(PrewarmedSandboxConfigVariables {
         input: PrewarmedSandboxConfigInput {
             standby_credential_renewal_contract_version: None,
+            supports_code_forge_instances: None,
+            supports_credential_proxy: None,
             sandbox_id: "sandbox".into(),
             github_credential_contract_version: Some(1),
             runner_preparation_contract_version: Some(1),
+            supports_assignment_commands: Some(true),
             supports_deferred_repositories: Some(true),
             supports_agent_hooks: Some(true),
             supports_deferred_agent_hooks: Some(true),
@@ -138,6 +159,7 @@ fn serializes_configuration_mutation_without_workload_token_input() {
             "sandboxId": "sandbox",
             "githubCredentialContractVersion": 1,
             "runnerPreparationContractVersion": 1,
+            "supportsAssignmentCommands": true,
             "supportsDeferredRepositories": true,
             "supportsAgentHooks": true,
             "supportsDeferredAgentHooks": true
@@ -237,9 +259,12 @@ fn rejects_invalid_workload_token_headers() {
         let operation = PrewarmedSandboxConfig::build(PrewarmedSandboxConfigVariables {
             input: PrewarmedSandboxConfigInput {
                 standby_credential_renewal_contract_version: None,
+                supports_code_forge_instances: None,
+                supports_credential_proxy: None,
                 sandbox_id: "sandbox".into(),
                 github_credential_contract_version: Some(1),
                 runner_preparation_contract_version: Some(1),
+                supports_assignment_commands: Some(true),
                 supports_deferred_repositories: Some(true),
                 supports_agent_hooks: Some(true),
                 supports_deferred_agent_hooks: Some(true),

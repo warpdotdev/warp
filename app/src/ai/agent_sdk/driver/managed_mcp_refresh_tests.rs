@@ -169,6 +169,13 @@ impl ManagedMcpClient for UnansweringClient {
         self.mints.fetch_add(1, Ordering::SeqCst);
         future::pending().await
     }
+
+    async fn create_managed_mcp_client_configs(
+        &self,
+        _uids: &[String],
+    ) -> anyhow::Result<Vec<MintResult>> {
+        panic!("credential refresh must use the single-config mutation")
+    }
 }
 
 /// A refresh loop for one lease, driven by a [`TestClock`].

@@ -45,6 +45,7 @@ fn pi_parser_limits_do_not_block_raw_capture() {
             Some(CaptureIdentity {
                 execution_id: 41,
                 sequence: 1,
+                session_origin: None,
             }),
         ] {
             let capture =
@@ -60,6 +61,7 @@ fn request(sequence: i64) -> HarnessUsageRequest {
     CaptureIdentity {
         execution_id: 41,
         sequence,
+        session_origin: None,
     }
     .build_usage_request(
         Utc.with_ymd_and_hms(2026, 9, 10, 12, 0, 0).unwrap(),
@@ -213,4 +215,21 @@ fn interrupted_drain_cancels_active_and_pending_publication() {
     let state = reporter.state.lock();
     assert!(state.active.is_none());
     assert!(state.pending.is_none());
+}
+
+#[test]
+fn session_origin_is_sent_and_stays_fixed_after_first_capture() {
+    let server = ServerApiProvider::new_for_test().get();
+    let reporter = UsageReporter::default();
+    reporter.initialize(
+        server,
+        Some(task_id()),
+        Some(HarnessUsageCapability { execution_id: 41 }),
+    );
+    reporter.set_session_origin(HarnessSessionOrigin::Resumed);
+    let first = reporter.begin_capture().unwrap();
+    assert_eq!(first.session_origin, Some(HarnessSessionOrigin::Resumed));
+    reporter.set_session_origin(HarnessSessionOrigin::Fresh);
+    let second = reporter.begin_capture().unwrap();
+    assert_eq!(second.session_origin, first.session_origin);
 }

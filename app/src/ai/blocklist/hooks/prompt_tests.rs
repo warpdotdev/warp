@@ -35,6 +35,7 @@ fn user_prompt(text: &str) -> SubmittedPrompt {
         text: text.to_owned(),
         attachments: Vec::new(),
         provenance: PromptProvenance::User,
+        deferred_turn: None,
     }
 }
 
@@ -132,6 +133,7 @@ fn the_prompts_attachments_reach_the_adapter() {
                 rule_attachment("/work/repo/AGENTS.md"),
             ],
             provenance: PromptProvenance::User,
+            deferred_turn: None,
         };
 
         let preparation = app.update(|ctx| {

@@ -8,6 +8,17 @@ use vec1::Vec1;
 use warp_graphql::managed_secrets::{ManagedSecret, ManagedSecretConfig, ManagedSecretType};
 use warp_graphql::queries::task_secrets::ManagedSecretValue;
 
+pub struct TaskStartupSecrets {
+    pub secrets: HashMap<String, ManagedSecretValue>,
+    pub gateway: Option<warp_graphql::queries::task_secrets::TaskGatewayConfiguration>,
+}
+
+impl std::fmt::Debug for TaskStartupSecrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TaskStartupSecrets([redacted])")
+    }
+}
+
 /// An OIDC identity token issued for a task workload.
 #[derive(Debug, Clone)]
 pub struct TaskIdentityToken {
@@ -99,6 +110,17 @@ pub trait ManagedSecretsClient: 'static + Send + Sync {
         task_id: String,
         workload_token: String,
     ) -> Result<HashMap<String, ManagedSecretValue>>;
+
+    async fn get_task_startup_secrets(
+        &self,
+        task_id: String,
+        workload_token: String,
+    ) -> Result<TaskStartupSecrets> {
+        Ok(TaskStartupSecrets {
+            secrets: self.get_task_secrets(task_id, workload_token).await?,
+            gateway: None,
+        })
+    }
 
     /// Issue a short-lived OIDC identity token for the current task.
     ///

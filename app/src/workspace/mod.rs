@@ -1277,24 +1277,6 @@ pub fn init(app: &mut AppContext) {
             .with_group(bindings::BindingGroup::Settings.as_str())
             .with_context_predicate(id!("Workspace")),
         ]);
-        if FeatureFlag::WarpControlCli.is_enabled() {
-            app.register_editable_bindings([
-                EditableBinding::new(
-                    "workspace:install_warpctrl",
-                    "Install Warp Control CLI globally for use outside of Warp",
-                    WorkspaceAction::InstallWarpctrl,
-                )
-                .with_group(bindings::BindingGroup::Settings.as_str())
-                .with_context_predicate(id!("Workspace")),
-                EditableBinding::new(
-                    "workspace:uninstall_warpctrl",
-                    "Undo global Warp Control CLI installation (warpctrl will still work within Warp)",
-                    WorkspaceAction::UninstallWarpctrl,
-                )
-                .with_group(bindings::BindingGroup::Settings.as_str())
-                .with_context_predicate(id!("Workspace")),
-            ]);
-        }
     }
 
     if FeatureFlag::Changelog.is_enabled() {
@@ -1650,13 +1632,6 @@ fn add_open_setting_pages_as_editable_binding(app: &mut AppContext) {
         .with_group(bindings::BindingGroup::Settings.as_str())
         .with_context_predicate(id!("Workspace")),
         EditableBinding::new(
-            "workspace:show_settings_referrals_page",
-            BindingDescription::new("Open Settings: Referrals"),
-            WorkspaceAction::ShowSettingsPage(SettingsSection::Referrals),
-        )
-        .with_group(bindings::BindingGroup::Settings.as_str())
-        .with_context_predicate(id!("Workspace")),
-        EditableBinding::new(
             "workspace:show_settings_environments_page",
             BindingDescription::new("Open Settings: Environments"),
             WorkspaceAction::ShowSettingsPage(SettingsSection::CloudEnvironments),
@@ -1686,13 +1661,6 @@ fn add_overflow_menu_items_as_editable_binding(app: &mut AppContext) {
 
     // Add the ability to open all overflow menu items to the command palette.
     app.register_editable_bindings([
-        EditableBinding::new(
-            "workspace:show_invite_modal",
-            "Invite People...",
-            WorkspaceAction::ShowReferralSettingsPage,
-        )
-        .with_context_predicate(id!("Workspace"))
-        .with_custom_action(CustomAction::ReferAFriend),
         EditableBinding::new(
             "workspace:link_to_slack",
             "Join our Slack community (opens external link)",

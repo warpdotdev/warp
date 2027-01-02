@@ -15,6 +15,7 @@
 //! Local testing: `oz agent run --harness codex --harness-transport acp --share team:view
 //! --idle-on-complete 15m --prompt "..."`. For a scripted agent, put a `codex-acp` shim on
 //! `PATH` that runs `node app/src/ai/agent_sdk/driver/harness/acp/testdata/fake_agent.mjs`.
+use super::super::gateway::{GatewayLaunchConfig, ResolvedGateway};
 mod attachments;
 mod bridge;
 mod cli_transcript;
@@ -41,6 +42,7 @@ use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::{Context as _, Result, anyhow};
 use async_trait::async_trait;
 pub(crate) use bridge::run_bridge;
+use chrono::Utc;
 use cloud_object_models::{HarnessModelConfig, JSONTransportType};
 use futures::stream::FuturesUnordered;
 use futures::{FutureExt, future, pin_mut, select};
@@ -53,9 +55,12 @@ use warp_cli::agent::{Harness, HarnessTransport};
 use warp_core::channel::ChannelState;
 use warp_core::safe_warn;
 use warp_errors::report_error;
+use warp_harness_usage::AntigravityUsageAccumulator;
+use warp_harness_usage::api::HarnessSessionOrigin;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_multi_agent_api::response_event::StreamFinished;
 use warp_multi_agent_api::{ClientAction, ResponseEvent, response_event};
+use warp_terminal::shell::ShellType;
 use warp_util::path::{EscapeChar, ShellFamily, resolve_executable};
 use warpui::r#async::Timer;
 use warpui::r#async::executor::Background;
@@ -64,50 +69,54 @@ use warpui::{ModelContext, ModelHandle, ModelSpawner, SingletonEntity};
 use self::attachments::AttachmentResolver;
 use self::bridge::{BridgeListener, bridge_command};
 use self::cli_transcript::CliTranscriptKind;
-use self::connection::{AcpConnection, RpcError};
+use self::connection::{AUTHENTICATION_REQUIRED, AcpConnection, RpcError};
 use self::launch::AcpLaunchSpec;
 use self::manifest::HarnessManifest;
 use self::mapping::AcpTurnMapper;
 use self::mcp_projection::KnownMcpServers;
-use self::model_config::configure_model_and_thinking_through_acp;
+use self::model_config::{
+    ConfigMethod, ModelConfigMethods, active_model, configure_model_and_thinking_through_acp,
+};
 use self::policy::{PolicyDecision, PolicyRequest};
 use self::protocol::{
     CancelParams, ClientCapabilities, ClientInfo, FsCapabilities, InitializeParams,
     InitializeResponse, McpServer, PROTOCOL_VERSION, PermissionOptionKind, PermissionOutcome,
     ReadTextFileParams, ReadTextFileResponse, RequestPermissionParams, RequestPermissionResponse,
-    WriteTextFileParams,
+    SessionCapabilities, SessionRequestMeta, WriteTextFileParams,
 };
 use self::resume::{
     PendingRehydration, PhaseClock, ReopenMethod, SessionOrigin, open_session, plan_session,
     restorable_transcript,
 };
 use self::turn_driver::{
-    EXIT_CANCEL_DEADLINE, STEER_CANCEL_DEADLINE, STEER_SETTLE_DEADLINE, TurnCancellation,
-    TurnDriver, TurnHost, TurnState, cancel_deadline,
+    ACP_PROGRESS_TIMEOUT, EXIT_CANCEL_DEADLINE, STEER_CANCEL_DEADLINE, STEER_SETTLE_DEADLINE,
+    TurnCancellation, TurnDriver, TurnHost, TurnState, cancel_deadline,
 };
 use super::super::terminal::{CommandHandle, TerminalDriver};
-use super::super::{AgentDriver, AgentDriverError, HarnessSetupStage};
+use super::super::{AgentDriver, AgentDriverError, HarnessSetupStage, sandbox_deadline};
+use super::antigravity::prepare_antigravity_environment_config;
 use super::claude_code::{
     default_claude_sessions_to_manual_permission_mode, prepare_claude_environment_config,
 };
 use super::codex::{prepare_codex_environment_config, publish_skills_for_codex};
+use super::exit_escalation::GracefulExitStrategy;
 use super::gemini::{prepare_gemini_environment_config, publish_skills_for_gemini};
 use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_conversation_data,
 };
 use super::pi::{self, prepare_pi_environment_config, publish_skills_for_pi};
-use super::skill_dirs_publish::HarnessSupportSkills;
+use super::skill_dirs_publish::{BundledHarnessSkillExclusions, HarnessSupportSkills};
 use super::transcript_persistence::{
     UploadedTranscriptUsage, capture_transcript_with_retry, upload_captured_transcript,
 };
 use super::{
     AcpAdapter, HarnessCleanupDisposition, HarnessRunner, JSONMCPServer, ResolvedMCPServers,
     ResumePayload, SavePoint, ThirdPartyHarness, TransportFallbackReason, install_docs_url,
-    validate_cli_installed,
+    prepare_harness_failure_output, validate_cli_installed,
 };
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::AIConversation;
-use crate::ai::agent::{BaseUserQuery, CancellationReason};
+use crate::ai::agent::{BaseUserQuery, CancellationReason, RenderableAIError};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::ai::attachment_utils::{DownloadedAttachment, attachments_download_dir};
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
@@ -144,6 +153,28 @@ pub(super) struct AcpHarness {
 }
 
 impl AcpHarness {
+    fn model_config_methods(harness: Harness) -> ModelConfigMethods {
+        match harness {
+            // Resume can retain the old model, but Codex loads effort from its startup config.
+            Harness::Codex => ModelConfigMethods {
+                model: ConfigMethod::Acp,
+                reasoning: ConfigMethod::NativeConfig,
+            },
+            Harness::Claude => ModelConfigMethods {
+                model: ConfigMethod::NativeConfig,
+                reasoning: ConfigMethod::Acp,
+            },
+            Harness::Pi | Harness::Gemini | Harness::Antigravity => ModelConfigMethods {
+                model: ConfigMethod::Acp,
+                reasoning: ConfigMethod::Acp,
+            },
+            Harness::Oz | Harness::OpenCode | Harness::Unknown => ModelConfigMethods {
+                model: ConfigMethod::Unsupported,
+                reasoning: ConfigMethod::Unsupported,
+            },
+        }
+    }
+
     pub(super) fn new(harness: Harness) -> Result<Self, AgentDriverError> {
         Ok(Self {
             harness,
@@ -152,26 +183,23 @@ impl AcpHarness {
         })
     }
 
-    /// The text of the initial prompt. ACP has no system-prompt channel of its own, so every
-    /// server-composed block that the harness bootstrap did not already place is folded into
-    /// the user turn ahead of the prompt itself. A resumed session's transcript already holds
-    /// the system prompt from its first turn, so it is left out of that turn; the terminal runner
-    /// passes it again through a CLI flag, which keeps it out of the transcript, and ACP has no
-    /// such flag.
+    /// The text of the opening turn: every server-composed block that reaches the agent no
+    /// other way, folded into the user turn ahead of the prompt itself. The system prompt is
+    /// one of them when `system_prompt_in_turn`, unless the harness bootstrap placed it in the
+    /// harness's own config.
     fn initial_prompt_text(
         &self,
         prompt: &str,
         system_prompt: Option<&str>,
         resumption_prompt: Option<&str>,
         context: Option<&str>,
-        origin: &SessionOrigin,
+        system_prompt_in_turn: bool,
     ) -> String {
-        let system_prompt_in_turn = match (self.harness, origin) {
-            (_, SessionOrigin::Resumed(ReopenMethod::Resume | ReopenMethod::Load)) => None,
-            (Harness::Claude | Harness::Oz | Harness::OpenCode | Harness::Unknown, _) => {
-                system_prompt
+        let system_prompt_in_turn = match self.harness {
+            Harness::Claude | Harness::Oz | Harness::OpenCode | Harness::Unknown => {
+                system_prompt.filter(|_| system_prompt_in_turn)
             }
-            (Harness::Codex | Harness::Gemini | Harness::Pi, _) => None,
+            Harness::Codex | Harness::Gemini | Harness::Pi | Harness::Antigravity => None,
         };
         [
             resumption_prompt,
@@ -186,6 +214,23 @@ impl AcpHarness {
         .join("\n\n")
     }
 
+    /// The system prompt for the request that opens the session to carry. Claude and
+    /// Antigravity receive it via `_meta`; the harness bootstrap places the other harnesses' in
+    /// their own config.
+    fn session_system_prompt(&self, system_prompt: Option<&str>) -> Option<String> {
+        match self.harness {
+            Harness::Claude | Harness::Antigravity => system_prompt
+                .filter(|system_prompt| !system_prompt.trim().is_empty())
+                .map(str::to_owned),
+            Harness::Codex
+            | Harness::Gemini
+            | Harness::Pi
+            | Harness::Oz
+            | Harness::OpenCode
+            | Harness::Unknown => None,
+        }
+    }
+
     /// Writes the harness's own config files (trust, auth, system prompt) the way the terminal
     /// transport does, so the ACP adapter finds the same environment its CLI would.
     #[allow(clippy::too_many_arguments)]
@@ -197,10 +242,13 @@ impl AcpHarness {
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
         factory_repository_contract: bool,
+        bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<()> {
+        let bundled_skills = HarnessSupportSkills::Bundled(bundled_harness_skill_exclusions);
         match self.harness {
             Harness::Claude => {
                 prepare_claude_environment_config(
@@ -209,12 +257,13 @@ impl AcpHarness {
                     resolved_env_vars,
                     skill_dirs,
                     factory_repository_contract,
-                    HarnessSupportSkills::Bundled,
+                    bundled_skills,
+                    gateway,
                 )?;
                 default_claude_sessions_to_manual_permission_mode()
             }
-            // MCP servers are handed to the agent in `session/new` and the model is selected
-            // through the session's config options, so neither is written into `config.toml`.
+            // MCP servers are handed to the agent in `session/new`. The model must be pinned
+            // before resume because Codex checks the rollout model before ACP config options apply.
             Harness::Codex => {
                 prepare_codex_environment_config(
                     harness_working_dir,
@@ -222,14 +271,16 @@ impl AcpHarness {
                     resolved_env_vars,
                     resolved_secrets,
                     &ResolvedMCPServers::default(),
-                    None,
+                    third_party_harness_model_config,
+                    gateway,
+                    HarnessTransport::Acp,
                 )?;
                 publish_skills_for_codex(
                     workspace_root,
                     harness_working_dir,
                     skill_dirs,
                     factory_repository_contract,
-                    HarnessSupportSkills::Bundled,
+                    bundled_skills,
                 )
             }
             Harness::Gemini => {
@@ -243,7 +294,7 @@ impl AcpHarness {
                     harness_working_dir,
                     skill_dirs,
                     factory_repository_contract,
-                    HarnessSupportSkills::Bundled,
+                    bundled_skills,
                 )
             }
             Harness::Pi => {
@@ -254,14 +305,24 @@ impl AcpHarness {
                     resolved_mcp_servers,
                     resolved_secrets,
                     third_party_harness_model_config,
+                    gateway,
                 )?;
                 publish_skills_for_pi(
                     workspace_root,
                     &agent_dir,
                     skill_dirs,
                     factory_repository_contract,
+                    bundled_harness_skill_exclusions,
                 )
             }
+            Harness::Antigravity => prepare_antigravity_environment_config(
+                &dirs::home_dir().context("could not determine home directory")?,
+                workspace_root,
+                skill_dirs,
+                factory_repository_contract,
+                bundled_harness_skill_exclusions,
+                gateway,
+            ),
             Harness::Oz | Harness::OpenCode | Harness::Unknown => Ok(()),
         }
     }
@@ -279,6 +340,7 @@ impl ThirdPartyHarness for AcpHarness {
             Harness::Claude => CLIAgent::Claude,
             Harness::Codex => CLIAgent::Codex,
             Harness::Gemini => CLIAgent::Gemini,
+            Harness::Antigravity => CLIAgent::Antigravity,
             Harness::Pi | Harness::Oz | Harness::OpenCode | Harness::Unknown => CLIAgent::Unknown,
         }
     }
@@ -354,6 +416,22 @@ impl ThirdPartyHarness for AcpHarness {
         self.initial_attachments = downloaded;
     }
 
+    fn gateway_config(
+        &self,
+        gateway: &ResolvedGateway,
+    ) -> Result<GatewayLaunchConfig, AgentDriverError> {
+        match self.harness {
+            Harness::Claude => super::claude_code::gateway_config(gateway),
+            Harness::Codex => super::codex::gateway_config(gateway),
+            Harness::Pi => super::pi::gateway_config(gateway),
+            Harness::Antigravity => super::antigravity::gateway_config(gateway),
+            _ => Err(anyhow::anyhow!(
+                "Harness does not support gateway configuration"
+            )),
+        }
+        .map_err(AgentDriverError::ConfigBuildFailed)
+    }
+
     fn build_runner(
         &self,
         prompt: &str,
@@ -366,13 +444,16 @@ impl ThirdPartyHarness for AcpHarness {
         task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        _: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
         factory_repository_contract: bool,
+        bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         self.prepare_harness_environment(
             system_prompt,
@@ -381,9 +462,11 @@ impl ThirdPartyHarness for AcpHarness {
             resolved_env_vars,
             skill_dirs,
             factory_repository_contract,
+            bundled_harness_skill_exclusions,
             resolved_secrets,
             resolved_mcp_servers,
             third_party_harness_model_config,
+            gateway,
         )
         .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
             harness: self.harness.to_string(),
@@ -391,7 +474,11 @@ impl ThirdPartyHarness for AcpHarness {
         })?;
 
         let inbox_server = task_id
-            .filter(|task_id| server_api.uses_session_agent_messages(&task_id.to_string()))
+            .filter(|task_id| {
+                let task_id = task_id.to_string();
+                server_api.uses_session_agent_messages(&task_id)
+                    || server_api.uses_session_lifecycle_events(&task_id)
+            })
             .map(|_| server_api.clone());
         let opening_wake = inbox_server.is_some()
             && prompt_attribution.is_some_and(BaseUserQuery::is_agent_message_wake);
@@ -401,14 +488,14 @@ impl ThirdPartyHarness for AcpHarness {
             system_prompt,
             resumption_prompt,
             context,
-            &SessionOrigin::New,
+            true,
         );
-        let resumed_prompt_text = self.initial_prompt_text(
+        let prompt_text_without_system_prompt = self.initial_prompt_text(
             initial_prompt,
             system_prompt,
             resumption_prompt,
             context,
-            &SessionOrigin::Resumed(ReopenMethod::Resume),
+            false,
         );
         let attachments = AttachmentResolver::new(
             server_api.clone(),
@@ -443,7 +530,8 @@ impl ThirdPartyHarness for AcpHarness {
             user_prompt: prompt.to_owned(),
             opening_base: prompt_attribution.cloned(),
             prompt_text,
-            resumed_prompt_text,
+            prompt_text_without_system_prompt,
+            session_system_prompt: self.session_system_prompt(system_prompt),
             initial_attachments: self.initial_attachments.clone(),
             harness_working_dir: harness_working_dir.to_path_buf(),
             model_config: third_party_harness_model_config.cloned(),
@@ -465,6 +553,8 @@ impl ThirdPartyHarness for AcpHarness {
             // Save points are raised at request-stream boundaries, which is the cadence the
             // server persists its own conversations at, so they are uploaded as they come.
             persistence: HarnessPersistence::default().with_save_debounce(Duration::ZERO),
+            antigravity_usage: (self.harness == Harness::Antigravity)
+                .then(|| Arc::new(Mutex::new(AntigravityUsageAccumulator::default()))),
             save_request_tx,
             save_request_rx,
             agent: Mutex::new(None),
@@ -552,9 +642,11 @@ pub(crate) struct AcpHarnessRunner {
     opening_base: Option<BaseUserQuery>,
     /// The full text sent to the agent, including server-composed context.
     prompt_text: String,
-    /// `prompt_text` for a run that reopened its agent session, without what the session's
-    /// transcript already holds.
-    resumed_prompt_text: String,
+    /// `prompt_text` for a session that has the system prompt from elsewhere.
+    prompt_text_without_system_prompt: String,
+    /// The system prompt to send on the request that opens the session, to an agent that takes
+    /// one there.
+    session_system_prompt: Option<String>,
     /// Task attachments downloaded before the run started. They are shaped for the agent only
     /// once the handshake has revealed what it accepts inline.
     initial_attachments: Vec<DownloadedAttachment>,
@@ -577,12 +669,30 @@ pub(crate) struct AcpHarnessRunner {
     boundary_snapshot: Arc<Mutex<Option<Vec<u8>>>>,
     cli_session: Option<CliSession>,
     persistence: HarnessPersistence,
+    antigravity_usage: Option<Arc<Mutex<AntigravityUsageAccumulator>>>,
     /// Save points raised by the turn driver at request-stream and turn boundaries.
     save_request_tx: async_channel::Sender<SavePoint>,
     save_request_rx: async_channel::Receiver<SavePoint>,
     agent: Mutex<Option<RunningAgent>>,
     /// Turn activity reported by the turn driver.
     turn_state: Arc<TurnState>,
+}
+
+/// Sanitizes terminal output captured during an ACP handshake failure so diagnostics are bounded
+/// and free of credentials.
+fn sanitize_acp_terminal_output(terminal_output: Option<&str>) -> Option<String> {
+    terminal_output
+        .map(prepare_harness_failure_output)
+        .filter(|output| !output.is_empty())
+}
+
+/// Formats an ACP `-32000` authentication failure detail with an already-sanitized terminal
+/// stderr excerpt so underlying provider/CLI auth errors remain diagnosable.
+fn format_acp_auth_check_detail(rpc_detail: String, sanitized_output: Option<&str>) -> String {
+    match sanitized_output {
+        Some(excerpt) => format!("{rpc_detail}\n{excerpt}"),
+        None => rpc_detail,
+    }
 }
 
 impl AcpHarnessRunner {
@@ -599,19 +709,46 @@ impl AcpHarnessRunner {
         &self,
         error: HandshakeError,
         stage: HarnessSetupStage,
+        terminal_output: Option<&str>,
     ) -> AgentDriverError {
+        let sanitized_output = sanitize_acp_terminal_output(terminal_output);
         match error {
             HandshakeError::Protocol(error) => {
                 // Code -32000 is the agent refusing the session for lack of credentials, which
                 // is the run's configuration rather than a defect worth paging on.
                 if let Some(rpc_error) = error
                     .downcast_ref::<RpcError>()
-                    .filter(|error| error.code == -32000)
+                    .filter(|error| error.code == AUTHENTICATION_REQUIRED)
                 {
+                    let rpc_detail = rpc_error.detail();
+                    match sanitized_output.as_deref() {
+                        Some(excerpt) => log::warn!(
+                            "ACP handshake auth check failed for {} at stage {}: \
+                             detail={rpc_detail}; stderr={excerpt}",
+                            self.harness,
+                            stage.as_str(),
+                        ),
+                        None => log::warn!(
+                            "ACP handshake auth check failed for {} at stage {}: \
+                             detail={rpc_detail}",
+                            self.harness,
+                            stage.as_str(),
+                        ),
+                    }
                     return AgentDriverError::HarnessAuthCheckFailed {
                         harness: self.harness.to_string(),
-                        detail: rpc_error.detail(),
+                        detail: format_acp_auth_check_detail(
+                            rpc_detail,
+                            sanitized_output.as_deref(),
+                        ),
                     };
+                }
+                if let Some(excerpt) = sanitized_output.as_deref() {
+                    log::warn!(
+                        "ACP handshake failed for {} at stage {}: stderr={excerpt}",
+                        self.harness,
+                        stage.as_str(),
+                    );
                 }
                 let reason = format!("{error:#}");
                 report_error!(
@@ -633,10 +770,19 @@ impl AcpHarnessRunner {
                 );
                 error
             }
-            HandshakeError::TimedOut(phase) => self.setup_failed(
-                stage,
-                format!("the agent did not finish {phase} within {HANDSHAKE_TIMEOUT:?}"),
-            ),
+            HandshakeError::TimedOut(phase) => {
+                if let Some(excerpt) = sanitized_output.as_deref() {
+                    log::warn!(
+                        "ACP handshake timed out for {} at stage {} ({phase}): stderr={excerpt}",
+                        self.harness,
+                        stage.as_str(),
+                    );
+                }
+                self.setup_failed(
+                    stage,
+                    format!("the agent did not finish {phase} within {HANDSHAKE_TIMEOUT:?}"),
+                )
+            }
         }
     }
 
@@ -689,6 +835,23 @@ impl AcpHarnessRunner {
             let _ = cli.transcript_path.set(path.clone());
         }
         Ok(path)
+    }
+
+    fn capture_antigravity_usage(&self) -> UploadedTranscriptUsage {
+        let Some(usage) = &self.antigravity_usage else {
+            return UploadedTranscriptUsage::empty();
+        };
+        let outcome = {
+            let usage = usage.lock();
+            if !usage.has_usage() {
+                return UploadedTranscriptUsage::empty();
+            }
+            usage.snapshot()
+        };
+        let Some(identity) = self.persistence.begin_capture() else {
+            return UploadedTranscriptUsage::empty();
+        };
+        UploadedTranscriptUsage::from_request(identity.build_usage_request(Utc::now(), outcome))
     }
 
     /// Captures and uploads the CLI's own session transcript, as its terminal runner does,
@@ -987,16 +1150,24 @@ impl HarnessRunner for AcpHarnessRunner {
             let steering_supported = initialize.supports_steering();
             log::info!(
                 "ACP agent initialized: protocol v{} agent={agent_description} auth_methods={} \
-                 load_session={} resume_session={} prompt_capabilities={:?} \
-                 steering={steering_supported} other_capabilities={extra_capabilities:?}",
+                 load_session={} resume_session={} session_system_prompt={} \
+                 prompt_capabilities={:?} steering={steering_supported} \
+                 other_capabilities={extra_capabilities:?}",
                 initialize.protocol_version,
                 initialize.auth_methods.len(),
                 capabilities.load_session,
                 capabilities.session_capabilities.supports_resume(),
+                capabilities.session_capabilities.supports_system_prompt(),
                 capabilities.prompt_capabilities,
             );
             self.attachments
                 .set_prompt_capabilities(capabilities.prompt_capabilities);
+            let session_meta = session_meta_for_system_prompt(
+                self.harness,
+                self.session_system_prompt.as_deref(),
+                &capabilities.session_capabilities,
+            );
+            let system_prompt_sent_with_session = session_meta.is_some();
             clock.restart(HarnessSetupStage::SessionOpen, "opening its session");
             let (mut session, origin) = setup_events
                 .record_result_with_outcome(
@@ -1008,6 +1179,7 @@ impl HarnessRunner for AcpHarnessRunner {
                             plan,
                             self.harness_working_dir.display().to_string(),
                             self.mcp_servers.clone(),
+                            session_meta,
                             &clock,
                         )
                         .await
@@ -1024,14 +1196,26 @@ impl HarnessRunner for AcpHarnessRunner {
                         &connection,
                         &mut session,
                         self.model_config.as_ref(),
+                        self.harness,
                     ),
                 )
                 .await?;
+            if let Some(usage) = &self.antigravity_usage {
+                let initial_model = active_model(&session.config_options).or_else(|| {
+                    self.model_config
+                        .as_ref()
+                        .map(|config| config.model_id.as_str())
+                        .filter(|id| !id.is_empty() && *id != "default")
+                        .map(str::to_owned)
+                });
+                usage.lock().set_active_model(initial_model);
+            }
             let suppressed_startup_message = match self.harness {
                 Harness::Pi => pi::startup_message(&session.meta),
                 Harness::Claude
                 | Harness::Codex
                 | Harness::Gemini
+                | Harness::Antigravity
                 | Harness::Oz
                 | Harness::OpenCode
                 | Harness::Unknown => None,
@@ -1041,6 +1225,7 @@ impl HarnessRunner for AcpHarnessRunner {
                 suppressed_startup_message,
                 origin,
                 steering_supported,
+                system_prompt_sent_with_session,
             ))
         }
         .fuse();
@@ -1054,15 +1239,39 @@ impl HarnessRunner for AcpHarnessRunner {
             result = handshake => result,
             _ = deadline => Err(HandshakeError::TimedOut(clock.phase())),
         };
-        let (session_id, suppressed_startup_message, origin, steering_supported) = match session_id
-        {
+        let (
+            session_id,
+            suppressed_startup_message,
+            origin,
+            steering_supported,
+            system_prompt_sent_with_session,
+        ) = match session_id {
             Ok(session) => session,
             Err(error) => {
                 connection.close().await;
                 self.interrupt_terminal(foreground).await;
-                return Err(self.handshake_failed(error, clock.stage()));
+                let block_id = command_handle.block_id().clone();
+                let terminal_driver = self.terminal_driver.clone();
+                let terminal_output = foreground
+                    .spawn(move |_, ctx| {
+                        terminal_driver
+                            .as_ref(ctx)
+                            .block_output_plaintext(&block_id, ctx)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                return Err(self.handshake_failed(
+                    error,
+                    clock.stage(),
+                    terminal_output.as_deref(),
+                ));
             }
         };
+        self.persistence.set_session_origin(match &origin {
+            SessionOrigin::New | SessionOrigin::ResumeMissed(_) => HarnessSessionOrigin::Fresh,
+            SessionOrigin::Resumed(_) => HarnessSessionOrigin::Resumed,
+        });
         match &origin {
             SessionOrigin::New => log::info!("ACP session {session_id} created"),
             SessionOrigin::Resumed(ReopenMethod::Resume) => {
@@ -1128,11 +1337,11 @@ impl HarnessRunner for AcpHarnessRunner {
                 .opening_base
                 .as_ref()
                 .is_some_and(BaseUserQuery::is_agent_message_wake);
-        let prompt_text = match &origin {
-            SessionOrigin::Resumed(ReopenMethod::Resume | ReopenMethod::Load) => {
-                self.resumed_prompt_text.clone()
-            }
-            SessionOrigin::New | SessionOrigin::ResumeMissed(_) => self.prompt_text.clone(),
+        let prompt_text = if system_prompt_belongs_in_turn(&origin, system_prompt_sent_with_session)
+        {
+            self.prompt_text.clone()
+        } else {
+            self.prompt_text_without_system_prompt.clone()
         };
         let (follow_up_rx, initial_inbox_ready) = match (&self.inbox_server, self.task_id) {
             (Some(server), Some(task_id)) => {
@@ -1188,6 +1397,7 @@ impl HarnessRunner for AcpHarnessRunner {
             telemetry: Arc::new(setup_events.clone()),
             state: self.turn_state.clone(),
             harness: self.harness,
+            watch_progress: self.task_id.is_some() && sandbox_deadline().is_some(),
             turn,
             session_id,
             suppressed_startup_message,
@@ -1206,6 +1416,7 @@ impl HarnessRunner for AcpHarnessRunner {
             steering: None,
             awaiting_steer: VecDeque::new(),
             late_steers: Mutex::new(FuturesUnordered::new()),
+            antigravity_usage: self.antigravity_usage.clone(),
         };
         background
             .spawn(async move { turn_driver.run(&mut mapper).await })
@@ -1253,6 +1464,14 @@ impl HarnessRunner for AcpHarnessRunner {
             upload_conversation_snapshot(self.client.as_ref(), &conversation.server_id, &snapshot)
                 .await
         };
+        if self.antigravity_usage.is_some() {
+            let result = conversation_data.await;
+            let usage = match save_point {
+                SavePoint::PostTurn | SavePoint::Final => self.capture_antigravity_usage(),
+                SavePoint::Periodic => UploadedTranscriptUsage::empty(),
+            };
+            return PersistenceOutcome::with_usage(result, usage);
+        }
         save_transcript_and_conversation_data(
             self.upload_cli_transcript(
                 &conversation.server_id,
@@ -1267,6 +1486,11 @@ impl HarnessRunner for AcpHarnessRunner {
     /// answer it before closing the connection, so an agent that persists its session at the end
     /// of a turn gets to. The driver's exit ladder only starts once this returns.
     async fn exit(&self, _foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
+        if self.turn_state.progress_timed_out() {
+            // The turn driver is closing the connection. Do not wait on a stalled agent's
+            // socket before the exit ladder can start.
+            return Ok(());
+        }
         let Some((connection, session_id)) = self.running_agent() else {
             return Ok(());
         };
@@ -1300,8 +1524,25 @@ impl HarnessRunner for AcpHarnessRunner {
         self.turn_state.is_settling()
     }
 
-    /// Interrupts the agent's block; the driver's exit ladder force-kills the process group if
-    /// that is not enough.
+    fn run_failure(&self) -> Option<AgentDriverError> {
+        self.turn_state
+            .progress_timed_out()
+            .then_some(AgentDriverError::AcpTurnTimedOut {
+                harness: self.harness,
+                timeout: ACP_PROGRESS_TIMEOUT,
+            })
+    }
+
+    fn graceful_exit_strategy(&self) -> GracefulExitStrategy {
+        if cfg!(windows) {
+            // Ctrl-C can interrupt the PowerShell pipeline while the ACP bridge is still
+            // waiting for the adapter to exit and draining its stdout after EOF.
+            GracefulExitStrategy::WaitThenInterrupt
+        } else {
+            GracefulExitStrategy::FollowupThenForceKill
+        }
+    }
+
     async fn exit_followup(&self, foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
         if self.running_agent().is_some() {
             self.interrupt_terminal(foreground).await;
@@ -1447,6 +1688,20 @@ impl TurnHost for DriverTurnHost {
         )
         .await
         .map_err(|error| anyhow!("{error}"))
+    }
+
+    async fn fail_turn(&self, stream_id: ResponseStreamId, error: RenderableAIError) {
+        let failed = with_ai_controller(
+            &self.foreground,
+            &self.terminal_driver,
+            move |controller, ctx| {
+                controller.fail_external_harness_turn(&stream_id, error, ctx);
+            },
+        )
+        .await;
+        if failed.is_err() {
+            log::warn!("Agent driver dropped before the failed ACP turn could be finished");
+        }
     }
 
     async fn cancel_turn(&self, stream_id: ResponseStreamId, by: TurnCancellation) {
@@ -1727,6 +1982,40 @@ async fn write_text_file(context: &AgentRequestContext, params: Value) -> Result
     .await
 }
 
+/// The extension data that carries `system_prompt` on the request that opens a session.
+fn session_meta_for_system_prompt(
+    harness: Harness,
+    system_prompt: Option<&str>,
+    capabilities: &SessionCapabilities,
+) -> Option<SessionRequestMeta> {
+    let system_prompt = system_prompt?;
+    match harness {
+        Harness::Claude => capabilities
+            .supports_system_prompt()
+            .then(|| SessionRequestMeta::claude_system_prompt(system_prompt.to_owned())),
+        Harness::Antigravity => Some(SessionRequestMeta::antigravity_system_prompt(
+            system_prompt.to_owned(),
+        )),
+        Harness::Codex
+        | Harness::Gemini
+        | Harness::Pi
+        | Harness::Oz
+        | Harness::OpenCode
+        | Harness::Unknown => None,
+    }
+}
+
+/// Whether the opening turn of a session opened as `origin` carries the system prompt. It does
+/// not when the request that opened the session did. Nor does it in a reopened session, whose
+/// transcript holds the system prompt from its first turn: sending it in another turn would
+/// add it to that transcript again.
+fn system_prompt_belongs_in_turn(origin: &SessionOrigin, sent_with_session: bool) -> bool {
+    match origin {
+        SessionOrigin::Resumed(ReopenMethod::Resume | ReopenMethod::Load) => false,
+        SessionOrigin::New | SessionOrigin::ResumeMissed(_) => !sent_with_session,
+    }
+}
+
 /// The MCP servers `harness` is handed when its session opens. A harness that withholds its
 /// environment from stdio servers has each variable a server's settings ask to be forwarded set
 /// on that server instead, read the way the harness's own environment was built: the run's
@@ -1768,6 +2057,7 @@ fn withholds_environment_from_mcp_servers(harness: Harness) -> bool {
         Harness::Claude
         | Harness::Gemini
         | Harness::Pi
+        | Harness::Antigravity
         | Harness::Oz
         | Harness::OpenCode
         | Harness::Unknown => false,

@@ -45,6 +45,9 @@ pub struct AuthState {
     /// invalidated, meaning a reauth is required.
     needs_reauth: AtomicBool,
 
+    /// Tracks whether the server rejected a non-SSO session with 401 `X-Warp-SSO-Required`.
+    sso_required: AtomicBool,
+
     /// The current authentication credentials.
     credentials: RwLock<Option<Credentials>>,
 }
@@ -55,6 +58,7 @@ impl AuthState {
             user: RwLock::new(None),
             anonymous_id: get_or_create_anonymous_id(ctx),
             needs_reauth: AtomicBool::new(false),
+            sso_required: AtomicBool::new(false),
             credentials: RwLock::new(None),
         }
     }
@@ -84,6 +88,7 @@ impl AuthState {
             user: RwLock::new(Some(User::test())),
             anonymous_id: Uuid::new_v4(),
             needs_reauth: AtomicBool::new(false),
+            sso_required: AtomicBool::new(false),
             credentials: RwLock::new(Some(Self::test_credentials())),
         }
     }
@@ -93,6 +98,7 @@ impl AuthState {
             user: RwLock::new(None),
             anonymous_id: Uuid::new_v4(),
             needs_reauth: AtomicBool::new(false),
+            sso_required: AtomicBool::new(false),
             credentials: RwLock::new(None),
         }
     }
@@ -107,6 +113,7 @@ impl AuthState {
             })),
             anonymous_id: Uuid::new_v4(),
             needs_reauth: AtomicBool::new(false),
+            sso_required: AtomicBool::new(false),
             credentials: RwLock::new(Some(Self::test_credentials())),
         }
     }
@@ -505,6 +512,18 @@ impl AuthState {
         !prev_needs_reauth && new_needs_reauth
     }
 
+    /// Returns whether the server rejected the current session for SSO.
+    pub fn sso_required(&self) -> bool {
+        self.sso_required.load(Ordering::Relaxed)
+    }
+
+    /// Sets whether SSO re-authentication is required for the current user.
+    /// Returns whether the state transitioned from false to true.
+    pub fn set_sso_required(&self, new_sso_required: bool) -> bool {
+        let prev_sso_required = self.sso_required.swap(new_sso_required, Ordering::Relaxed);
+        !prev_sso_required && new_sso_required
+    }
+
     /// Returns whether or not the renotification block to encourage anonymous users to sign up
     /// has expired.
     pub fn anonymous_user_renotification_block_expired(
@@ -616,3 +635,7 @@ impl Entity for AuthStateProvider {
 }
 
 impl SingletonEntity for AuthStateProvider {}
+
+#[cfg(test)]
+#[path = "auth_state_tests.rs"]
+mod tests;

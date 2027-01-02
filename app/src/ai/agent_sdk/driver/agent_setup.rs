@@ -164,6 +164,7 @@ impl AgentDriver {
                     mcp_startup::McpStartupMode::Standby,
                     task_id,
                     foreground,
+                    setup_events,
                 ),
             )
             .await;
@@ -716,6 +717,14 @@ pub(crate) async fn load_skills_dirs(foreground: &ModelSpawner<AgentDriver>) {
             if me.skill_dirs_first_name_wins {
                 let mut names = HashSet::new();
                 skills.retain(|skill| names.insert(skill.name.clone()));
+            }
+            let mut sources = std::mem::take(&mut me.referenced_skill_sources);
+            for skill in &mut skills {
+                skill.referenced_source = skill
+                    .path
+                    .to_local_path()
+                    .and_then(|path| sources.remove(path))
+                    .map(Box::new);
             }
             if skills.is_empty() {
                 log::info!("WARP_SKILL_DIRS: no skills found");

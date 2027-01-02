@@ -41,8 +41,6 @@ mod global_resource_handles;
 mod gpu_state;
 mod input_classifier;
 mod linear;
-#[cfg(feature = "local_fs")]
-mod local_control;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod login_item;
 mod menu;
@@ -769,10 +767,6 @@ fn apply_scroll_multiplier(event: &mut Event, app: &AppContext) {
 }
 
 /// Runs the shared Warp executable as the app or as one of its command-line modes.
-///
-/// The bundled Warp Control wrapper injects `--warpctrl`, which is dispatched
-/// before the normal Warp/Oz parser. Oz subcommands are part of that normal
-/// parser and therefore do not require a separate mode flag.
 #[::tracing::instrument(skip_all, fields(tags.cloud_agent = true))]
 pub fn run() -> Result<()> {
     // Perform any necessary platform-specific initialization.
@@ -780,11 +774,6 @@ pub fn run() -> Result<()> {
 
     // Ensure feature flags are initialized before parsing command-line arguments.
     features::init_feature_flags();
-    if let Some(args) = warp_cli::local_control::ControlArgs::from_control_mode_env() {
-        #[cfg(windows)]
-        warp_util::windows::attach_to_parent_console();
-        warp_cli::local_control::run_and_exit(args);
-    }
 
     // Parse command-line arguments.
     let args = warp_cli::Args::from_env();
@@ -821,6 +810,25 @@ pub fn run() -> Result<()> {
         }
         match command {
             warp_cli::Command::Worker(worker) => return run_worker_command(worker),
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            warp_cli::Command::PublishVerifiedCommit {
+                message_file,
+                base,
+                merge_pr,
+                rewrite_stack,
+                allow_reauthor,
+            } => {
+                if let Some(plan) = rewrite_stack {
+                    return ai::agent_sdk::verified_commit::rewrite_stack(plan, *allow_reauthor);
+                }
+                return ai::agent_sdk::verified_commit::run(
+                    message_file
+                        .as_deref()
+                        .context("Missing commit message file")?,
+                    base.as_deref(),
+                    *merge_pr,
+                );
+            }
             warp_cli::Command::Completions { shell } => {
                 return warp_cli::completions::generate_to_stdout(*shell);
             }
@@ -1003,6 +1011,7 @@ fn run_computer_use_mcp(args: &warp_cli::computer_use_mcp::ComputerUseMcpArgs) -
         key_dialect,
         settle_delay: std::time::Duration::from_millis(args.settle_ms),
         recording,
+        narration_enabled: FeatureFlag::ComputerUseNarration.is_enabled(),
         recording_end_card: FeatureFlag::VideoRecordingEndCard.is_enabled(),
         screenshots: run.map(|(cli, run_id)| ScreenshotDestination { cli, run_id }),
     })
@@ -2758,15 +2767,6 @@ pub(crate) fn initialize_app(
             ];
             http_server::HttpServer::new(routers, ctx)
         });
-    }
-    #[cfg(feature = "local_fs")]
-    if matches!(
-        launch_mode,
-        LaunchMode::App { .. } | LaunchMode::Test { .. }
-    ) && FeatureFlag::WarpControlCli.is_enabled()
-    {
-        ctx.add_singleton_model(local_control::LocalControlBridge::new);
-        ctx.add_singleton_model(local_control::LocalControlServer::new);
     }
 
     app_state

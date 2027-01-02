@@ -171,6 +171,32 @@ fn test_get_all_scrollback() {
 }
 
 #[test]
+fn test_all_scrollback_excludes_inserted_restored_blocks() {
+    let channel_event_proxy = ChannelEventListener::new_for_test();
+    let mut model = TerminalModel::mock(None, Some(channel_event_proxy));
+
+    let before_id = model.block_list().active_block_id().clone();
+    model.simulate_block("before", "before");
+    let restored_block = SerializedBlock::new_for_test("restored".into(), "restored".into());
+    let restored_id = restored_block.id.clone();
+    model
+        .block_list_mut()
+        .insert_restored_block(&restored_block);
+    let after_id = model.block_list().active_block_id().clone();
+    model.simulate_block("after", "after");
+
+    let scrollback_ids: Vec<BlockId> =
+        decode_scrollback(&SharedSessionScrollbackType::All.to_scrollback(&model))
+            .into_iter()
+            .map(|block| block.id)
+            .collect();
+
+    assert!(scrollback_ids.contains(&before_id));
+    assert!(scrollback_ids.contains(&after_id));
+    assert!(!scrollback_ids.contains(&restored_id));
+}
+
+#[test]
 fn test_scrollback_round_trip() {
     let channel_event_proxy = ChannelEventListener::new_for_test();
     let mut model = TerminalModel::mock(None, Some(channel_event_proxy));

@@ -45,6 +45,71 @@ fn checkout_outcome(
     }
 }
 
+#[test]
+fn assignment_command_failure_redacts_command_and_output() {
+    let error = super::ShellCommandKind::Assignment.classify_error(setup_command_failure(
+        "./configure AKIAIOSFODNN7EXAMPLE".into(),
+        Some("failed with AKIAIOSFODNN7EXAMPLE".into()),
+    ));
+    assert!(matches!(
+        &error,
+        PrepareEnvironmentError::AssignmentCommand { .. }
+    ));
+    assert!(!format!("{error:?}").contains("AKIAIOSFODNN7EXAMPLE"));
+    assert!(
+        error
+            .to_string()
+            .starts_with("Failed to run assignment command:")
+    );
+}
+
+#[test]
+fn assignment_shell_exit_redacts_command_and_output() {
+    let error = super::ShellCommandKind::Assignment.classify_error(
+        PrepareEnvironmentError::TerminalDriver {
+            source: AgentDriverError::SetupCommandExitedShell {
+                command: "exit # AKIAIOSFODNN7EXAMPLE".into(),
+                output: Some("  fatal: https://user:secret@example.com/repo.git  ".into()),
+            },
+        },
+    );
+    match &error {
+        PrepareEnvironmentError::AssignmentCommandExitedShell { command, output } => {
+            assert!(!command.contains("AKIAIOSFODNN7EXAMPLE"));
+            assert_eq!(
+                output.as_deref(),
+                Some("fatal: https://***@example.com/repo.git")
+            );
+        }
+        other => panic!("expected AssignmentCommandExitedShell, got {other:?}"),
+    }
+    assert!(!format!("{error:?}").contains("AKIAIOSFODNN7EXAMPLE"));
+    assert!(!format!("{error:?}").contains("user:secret"));
+}
+
+#[test]
+fn assignment_timeout_preserves_phase_and_redaction() {
+    let error = block_on(await_setup_phase::<()>(
+        2,
+        "./configure AKIAIOSFODNN7EXAMPLE",
+        SetupCommandPhase::ResetWorkingDirectory,
+        pending(),
+        ready(()),
+    ))
+    .unwrap_err();
+    let error = super::ShellCommandKind::Assignment.classify_error(error);
+    assert!(matches!(
+        &error,
+        PrepareEnvironmentError::AssignmentCommandTimedOut {
+            command_index: 2,
+            phase: SetupCommandPhase::ResetWorkingDirectory,
+            timeout_seconds: 30,
+            ..
+        }
+    ));
+    assert!(!format!("{error:?}").contains("AKIAIOSFODNN7EXAMPLE"));
+}
+
 fn checkout_result(outcomes: Vec<CheckoutOutcome>) -> CheckoutHelperResult {
     CheckoutHelperResult {
         command_result: ExecutedCommand {
@@ -178,10 +243,12 @@ fn clone_retry_retains_identity_for_other_failed_forges() {
     batch.repositories[1].source.code_forge = RepositoryForge::GitLab;
     let github = CloneFailureCredentialIdentity {
         host: "github.com".to_owned(),
+        checkout_name: None,
         username: Some("github-user".to_owned()),
     };
     let gitlab = CloneFailureCredentialIdentity {
         host: "gitlab.com".to_owned(),
+        checkout_name: None,
         username: Some("gitlab-user".to_owned()),
     };
     let mut first = checkout_result(vec![
@@ -201,6 +268,7 @@ fn clone_retry_retains_identity_for_other_failed_forges() {
         author: None,
         credentials: vec![CloneFailureCredentialIdentity {
             host: "gitlab.com".to_owned(),
+            checkout_name: None,
             username: None,
         }],
     });
@@ -349,13 +417,28 @@ fn resolved_repositories_apply_origin_policy_per_checkout() {
 }
 
 #[test]
-fn deferred_policy_keeps_same_name_identities_for_unused_target_selection() {
+fn eager_checkouts_on_different_github_hosts_cannot_use_the_same_directory() {
+    let public = resolved_repo(CodeForge::GitHub, "owner", "repo");
+    let mut enterprise = public.clone();
+    enterprise.source.git_host = Some("github.company.com".into());
+    enterprise.source.code_forge_instance_uid = Some("enterprise".into());
+    let result =
+        WorkspaceConfiguration::from_resolved(vec![public, enterprise], Vec::new(), Vec::new());
+    assert!(
+        matches!(result, Err(PrepareEnvironmentError::CloneDirectoryCollision {
+        first_owner, second_owner, ..
+    }) if first_owner == "github.com/owner" && second_owner == "github.company.com/owner")
+    );
+}
+
+#[test]
+fn deferred_policy_keeps_identities_for_unused_target_selection() {
     let root = tempfile::TempDir::new().unwrap();
     let mut workspace = WorkspaceConfiguration::from_resolved(
         Vec::new(),
         vec![
             resolved_repo(CodeForge::GitHub, "first", "api"),
-            resolved_repo(CodeForge::GitLab, "second", "api"),
+            resolved_repo(CodeForge::GitLab, "second", "api-other"),
         ],
         Vec::new(),
     )
@@ -597,6 +680,7 @@ fn head_probe_timeout_preserves_later_snapshot_repositories() {
         remove_origins_only: false,
         fail_if_target_exists: false,
         legacy_preparation: false,
+        managed_azure_devops_credentials: false,
     };
     fs::write(&args.requests_file, serde_json::to_vec(&batch).unwrap()).unwrap();
 
@@ -655,10 +739,14 @@ fn checkout_batch<const COUNT: usize>(checkout_names: [&str; COUNT]) -> Checkout
         repositories: checkout_names
             .into_iter()
             .map(|checkout_name| CheckoutRequest {
+                anonymous_public: false,
                 expected_sha: None,
                 remove_origin: false,
+                reuse_objects_from: None,
 
                 source: RepositoryIdentity {
+                    git_host: None,
+                    code_forge_instance_uid: None,
                     code_forge: RepositoryForge::GitHub,
                     repo_owner: "warpdotdev".to_owned(),
                     repo_name: checkout_name.to_owned(),
@@ -695,6 +783,7 @@ fn setup_deadline_preserves_shell_exit_error() {
         ready(Err(PrepareEnvironmentError::TerminalDriver {
             source: AgentDriverError::SetupCommandExitedShell {
                 command: "./setup.sh".to_string(),
+                output: None,
             },
         })),
         pending::<()>(),
@@ -787,6 +876,129 @@ fn clone_error_includes_short_output() {
 }
 
 #[test]
+fn clone_error_without_credentials_adds_plain_english_guidance_for_repository_not_found() {
+    let error = PrepareEnvironmentError::CloneRepo {
+        repo_name: "org/private-repo".to_string(),
+        output: Some(
+            "remote: Repository not found.\nfatal: repository 'https://github.com/org/private-repo.git/' not found"
+                .to_string(),
+        ),
+        identity_diagnostics: CloneFailureIdentityDiagnostics {
+            author: None,
+            credentials: vec![CloneFailureCredentialIdentity {
+                host: "github.com".to_string(),
+                checkout_name: Some("private-repo".to_string()),
+                username: None,
+            }],
+        },
+    };
+
+    assert_eq!(
+        error.to_string(),
+        concat!(
+            "Failed to clone org/private-repo: remote: Repository not found.\n",
+            "fatal: repository 'https://github.com/org/private-repo.git/' not found\n",
+            "No Git credentials are configured for github.com on this environment or run. ",
+            "Connect your GitHub integration and grant repository access, or verify the repository URL.\n",
+            "Git identity diagnostics:\n",
+            "  Author: unset\n",
+            "  Credential username for github.com (checkout private-repo): unavailable"
+        )
+    );
+}
+
+#[test]
+fn clone_error_without_credentials_deduplicates_hosts_and_handles_non_github_forges() {
+    let error = PrepareEnvironmentError::CloneRepo {
+        repo_name: "org/repo-a, org/repo-b".to_string(),
+        output: Some(
+            "fatal: Authentication failed for 'https://gitlab.com/org/repo-a.git/'".to_string(),
+        ),
+        identity_diagnostics: CloneFailureIdentityDiagnostics {
+            author: Some("Warp Bot".to_string()),
+            credentials: vec![
+                CloneFailureCredentialIdentity {
+                    host: "gitlab.com".to_string(),
+                    checkout_name: Some("repo-a".to_string()),
+                    username: None,
+                },
+                CloneFailureCredentialIdentity {
+                    host: "gitlab.com".to_string(),
+                    checkout_name: Some("repo-a-dup".to_string()),
+                    username: None,
+                },
+                CloneFailureCredentialIdentity {
+                    host: "github.com".to_string(),
+                    checkout_name: Some("repo-ok".to_string()),
+                    username: Some("x-access-token".to_string()),
+                },
+                CloneFailureCredentialIdentity {
+                    host: "git.example.com".to_string(),
+                    checkout_name: Some("repo-b".to_string()),
+                    username: None,
+                },
+            ],
+        },
+    };
+
+    let message = error.to_string();
+    assert!(
+        message.contains(
+            "\nNo Git credentials are configured for gitlab.com, git.example.com on this environment or run. Connect the corresponding Git integrations (GitLab, git.example.com) and grant repository access, or verify the repository URLs.\nGit identity diagnostics:"
+        ),
+        "unexpected message: {message}"
+    );
+}
+
+#[test]
+fn clone_error_omits_missing_credentials_guidance_when_credentials_present() {
+    let error = PrepareEnvironmentError::CloneRepo {
+        repo_name: "org/private-repo".to_string(),
+        output: Some("remote: Repository not found.".to_string()),
+        identity_diagnostics: CloneFailureIdentityDiagnostics {
+            author: None,
+            credentials: vec![CloneFailureCredentialIdentity {
+                host: "github.com".to_string(),
+                checkout_name: Some("private-repo".to_string()),
+                username: Some("x-access-token".to_string()),
+            }],
+        },
+    };
+    assert!(
+        !error
+            .to_string()
+            .contains("No Git credentials are configured")
+    );
+}
+
+#[test]
+fn clone_error_omits_missing_credentials_guidance_for_non_auth_failures() {
+    for output in [
+        "fatal: unable to access 'https://github.com/org/private-repo.git/': Could not resolve host: github.com",
+        "fatal: could not create work tree dir 'repo': Permission denied",
+    ] {
+        let error = PrepareEnvironmentError::CloneRepo {
+            repo_name: "org/private-repo".to_string(),
+            output: Some(output.to_string()),
+            identity_diagnostics: CloneFailureIdentityDiagnostics {
+                author: None,
+                credentials: vec![CloneFailureCredentialIdentity {
+                    host: "github.com".to_string(),
+                    checkout_name: Some("private-repo".to_string()),
+                    username: None,
+                }],
+            },
+        };
+        assert!(
+            !error
+                .to_string()
+                .contains("No Git credentials are configured"),
+            "unexpected missing-credentials guidance for output: {output}"
+        );
+    }
+}
+
+#[test]
 fn setup_command_error_includes_short_output() {
     let error = setup_command_failure(
         "./setup.sh".to_string(),
@@ -834,6 +1046,8 @@ fn commit_head_override(
     sha: &str,
 ) -> RepositoryPreparationOverride {
     RepositoryPreparationOverride {
+        git_host: None,
+        code_forge_instance_uid: None,
         code_forge,
         repo_owner: owner.to_string(),
         repo_name: repo.to_string(),
@@ -970,11 +1184,15 @@ fn substitution_override(
     target_repo: &str,
 ) -> RepositoryPreparationOverride {
     RepositoryPreparationOverride {
+        git_host: None,
+        code_forge_instance_uid: None,
         code_forge: RepositoryForge::GitHub,
         repo_owner: owner.to_string(),
         repo_name: repo.to_string(),
         head: RepositoryHeadRef::CommitSha(sha.to_string()),
         clone_from: Some(RepositoryIdentity {
+            git_host: None,
+            code_forge_instance_uid: None,
             code_forge: RepositoryForge::GitHub,
             repo_owner: target_owner.to_string(),
             repo_name: target_repo.to_string(),
@@ -1062,7 +1280,7 @@ fn merge_repos_rejects_clone_directory_collisions() {
             repo_name,
             first_owner,
             second_owner,
-        } if repo_name == "widget" && first_owner == "a" && second_owner == "b"
+        } if repo_name == "widget" && first_owner == "github.com/a" && second_owner == "gitlab.com/b"
     ));
 }
 
@@ -1112,7 +1330,7 @@ fn resolved_empty_eager_membership_skips_preparation_with_deferred_inventory() {
 #[test]
 fn resolved_workspace_keeps_deferred_inventory_out_of_preparation() {
     let eager = repo(CodeForge::GitHub, "acme", "billing");
-    let deferred = vec![resolved_repo(CodeForge::GitLab, "other", "billing")];
+    let deferred = vec![resolved_repo(CodeForge::GitLab, "other", "inventory")];
     let workspace = WorkspaceConfiguration::from_resolved(
         vec![ResolvedRepository {
             expected_sha: None,
@@ -1341,6 +1559,8 @@ fn clone_requests_reject_a_mixed_repository_missing_forge() {
                 "warp".to_string(),
             ),
             SourceRepo {
+                git_host: None,
+                code_forge_instance_uid: None,
                 code_forge: None,
                 owner: "platform/backend".to_string(),
                 repo: "api".to_string(),
@@ -1379,6 +1599,8 @@ fn clone_requests_reject_an_omitted_forge_when_github_is_paired_with_an_unknown_
                 "warp".to_string(),
             ),
             SourceRepo {
+                git_host: None,
+                code_forge_instance_uid: None,
                 code_forge: None,
                 owner: "acme".to_string(),
                 repo: "widgets".to_string(),
@@ -1557,6 +1779,7 @@ fn checkout_helper_quotes_paths_without_embedding_repository_payloads() {
             Path::new("/private/a path/report.json"),
             true,
             false,
+            false,
             shell,
         );
         assert!(command.contains("environment-checkout --requests-file"));
@@ -1582,6 +1805,7 @@ fn checkout_helper_renders_a_posix_command_without_a_pipeline() {
         Path::new("/private/a path/report.json"),
         false,
         false,
+        false,
         ShellType::Bash,
     );
     assert_eq!(
@@ -1603,11 +1827,12 @@ fn checkout_helper_pipes_into_the_host_under_powershell() {
         Path::new(r"C:\Temp\oz x\report.json"),
         false,
         false,
+        true,
         ShellType::PowerShell,
     );
     assert_eq!(
         command,
-        r"& 'C:\Program Files\Warp\warp.exe' environment-checkout --requests-file 'C:\Temp\oz x\requests.json' --report-file 'C:\Temp\oz x\report.json' | Out-Host"
+        r"& 'C:\Program Files\Warp\warp.exe' environment-checkout --requests-file 'C:\Temp\oz x\requests.json' --report-file 'C:\Temp\oz x\report.json' --managed-azure-devops-credentials | Out-Host"
     );
 }
 
@@ -1626,6 +1851,7 @@ fn only_skill_source_checkouts_run_under_legacy_preparation() {
                 Path::new("/report.json"),
                 false,
                 skill_sources,
+                false,
                 shell,
             );
             let command = command.strip_suffix(" | Out-Host").unwrap_or(&command);

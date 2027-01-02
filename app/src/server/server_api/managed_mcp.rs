@@ -12,6 +12,10 @@ use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, CreateManagedMcpClientConfigResult,
     CreateManagedMcpClientConfigVariables,
 };
+use warp_graphql::mutations::create_managed_mcp_client_configs::{
+    CreateManagedMcpClientConfigs, CreateManagedMcpClientConfigsInput,
+    CreateManagedMcpClientConfigsResult, CreateManagedMcpClientConfigsVariables,
+};
 
 use super::ServerApi;
 
@@ -30,6 +34,12 @@ pub trait ManagedMcpClient: 'static + Send + Sync {
         &self,
         uid: String,
     ) -> Result<CreateManagedMcpClientConfigOutput>;
+
+    /// Returns one config or error per UID in input order. `uids` must contain 1–50 entries.
+    async fn create_managed_mcp_client_configs(
+        &self,
+        uids: &[String],
+    ) -> Result<Vec<Result<CreateManagedMcpClientConfigOutput>>>;
 }
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
@@ -48,16 +58,60 @@ impl ManagedMcpClient for ServerApi {
         let operation = CreateManagedMcpClientConfig::build(variables);
         let response = self.send_graphql_request(operation, None).await?;
 
-        match response.create_managed_mcp_client_config {
-            CreateManagedMcpClientConfigResult::CreateManagedMcpClientConfigOutput(output) => {
-                Ok(output)
+        resolve_client_config_result(response.create_managed_mcp_client_config)
+    }
+
+    async fn create_managed_mcp_client_configs(
+        &self,
+        uids: &[String],
+    ) -> Result<Vec<Result<CreateManagedMcpClientConfigOutput>>> {
+        let variables = CreateManagedMcpClientConfigsVariables {
+            input: CreateManagedMcpClientConfigsInput {
+                uids: uids.to_vec(),
+            },
+            request_context: get_request_context(),
+        };
+        let operation = CreateManagedMcpClientConfigs::build(variables);
+        let response = self.send_graphql_request(operation, None).await?;
+
+        match response.create_managed_mcp_client_configs {
+            CreateManagedMcpClientConfigsResult::CreateManagedMcpClientConfigsOutput(output) => {
+                anyhow::ensure!(
+                    output.results.iter().map(|item| &item.uid).eq(uids),
+                    "Managed MCP client config results do not match requested UIDs"
+                );
+                Ok(output
+                    .results
+                    .into_iter()
+                    .map(|item| resolve_client_config_result(item.result))
+                    .collect())
             }
-            CreateManagedMcpClientConfigResult::UserFacingError(error) => {
+            CreateManagedMcpClientConfigsResult::UserFacingError(error) => {
                 Err(ManagedMcpClientConfigRejected(get_user_facing_error_message(error)).into())
             }
-            CreateManagedMcpClientConfigResult::Unknown => Err(anyhow!(
-                "Unknown error while creating managed MCP client config"
+            CreateManagedMcpClientConfigsResult::Unknown => Err(anyhow!(
+                "Unknown error while creating managed MCP client configs"
             )),
         }
     }
 }
+
+fn resolve_client_config_result(
+    result: CreateManagedMcpClientConfigResult,
+) -> Result<CreateManagedMcpClientConfigOutput> {
+    match result {
+        CreateManagedMcpClientConfigResult::CreateManagedMcpClientConfigOutput(output) => {
+            Ok(output)
+        }
+        CreateManagedMcpClientConfigResult::UserFacingError(error) => {
+            Err(ManagedMcpClientConfigRejected(get_user_facing_error_message(error)).into())
+        }
+        CreateManagedMcpClientConfigResult::Unknown => Err(anyhow!(
+            "Unknown error while creating managed MCP client config"
+        )),
+    }
+}
+
+#[cfg(test)]
+#[path = "managed_mcp_tests.rs"]
+mod tests;

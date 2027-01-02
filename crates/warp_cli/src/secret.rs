@@ -11,8 +11,9 @@ pub enum SecretCommand {
     /// Create a new secret.
     ///
     /// Use `oz secret create claude api-key <NAME>` to create a Claude/Anthropic auth secret,
-    /// `oz secret create codex api-key <NAME>` to create a Codex/OpenAI auth secret, or
-    /// `oz secret create docker-registry <NAME>` to create a private image credential.
+    /// `oz secret create codex api-key <NAME>` to create a Codex/OpenAI auth secret,
+    /// `oz secret create docker-registry <NAME>` to create a private image credential, or
+    /// `oz secret create linear app <NAME>` to create a custom Linear app's credentials.
     Create(CreateSecretArgs),
     /// Delete a secret.
     Delete(DeleteSecretArgs),
@@ -72,6 +73,8 @@ pub enum CreateProvider {
     /// Create a private image credential secret.
     #[command(name = "docker-registry")]
     DockerRegistry(DockerRegistryCreateArgs),
+    /// Create a Linear credential secret.
+    Linear(LinearCreateArgs),
 }
 
 #[derive(Debug, Clone, Args)]
@@ -214,6 +217,65 @@ pub struct DockerRegistryCreateArgs {
     /// shell history or process listings the way `--password` can.
     #[arg(long = "password-file")]
     pub password_file: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct LinearCreateArgs {
+    #[command(subcommand)]
+    pub method: LinearMethod,
+}
+
+/// Linear credential type.
+#[derive(Debug, Clone, Subcommand)]
+pub enum LinearMethod {
+    /// Credentials for a custom Linear app.
+    App(LinearAppArgs),
+}
+
+/// Arguments for creating a custom Linear app credential secret.
+#[derive(Debug, Clone, Args)]
+pub struct LinearAppArgs {
+    #[clap(flatten)]
+    pub common: CommonSecretCreateArgs,
+
+    /// OAuth client secret of the app. If not provided, prompts interactively.
+    ///
+    /// Prefer `--client-secret-file` in non-interactive/scripted contexts: passing the secret
+    /// directly on the command line can leak it via shell history or process listings (e.g.
+    /// `ps`).
+    #[arg(long = "client-secret", conflicts_with = "client_secret_file")]
+    pub client_secret: Option<String>,
+
+    /// File to read the OAuth client secret from.
+    #[arg(long = "client-secret-file")]
+    pub client_secret_file: Option<PathBuf>,
+
+    /// Webhook secret of the app. If not provided, prompts interactively.
+    ///
+    /// Prefer `--webhook-secret-file` in non-interactive/scripted contexts, for the same reason
+    /// as `--client-secret-file`.
+    #[arg(long = "webhook-secret", conflicts_with = "webhook_secret_file")]
+    pub webhook_secret: Option<String>,
+
+    /// File to read the webhook secret from.
+    #[arg(long = "webhook-secret-file")]
+    pub webhook_secret_file: Option<PathBuf>,
+}
+
+/// Integration a custom app's credentials belong to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "kebab-case")]
+pub enum IntegrationAppType {
+    Linear,
+}
+
+impl IntegrationAppType {
+    /// The identifier the server stores for this integration.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            IntegrationAppType::Linear => "linear",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Args)]

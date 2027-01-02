@@ -25,6 +25,36 @@ use crate::terminal::model::session::SessionInfo;
 use crate::terminal::view::Event;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 
+#[test]
+fn acp_auth_check_detail_appends_redacted_stderr_excerpt() {
+    let sanitized = sanitize_acp_terminal_output(Some(
+        "Bedrock HTTP 403 for AKIAIOSFODNN7EXAMPLE: expired token",
+    ));
+    let detail =
+        format_acp_auth_check_detail("Authentication required".to_owned(), sanitized.as_deref());
+    assert!(detail.starts_with("Authentication required\n"));
+    assert!(detail.contains("Bedrock HTTP 403"));
+    assert!(
+        !detail.contains("AKIAIOSFODNN7EXAMPLE"),
+        "expected credentials to be redacted: {detail}"
+    );
+
+    assert_eq!(
+        format_acp_auth_check_detail(
+            "Authentication required".to_owned(),
+            sanitize_acp_terminal_output(None).as_deref(),
+        ),
+        "Authentication required",
+    );
+    assert_eq!(
+        format_acp_auth_check_detail(
+            "Authentication required".to_owned(),
+            sanitize_acp_terminal_output(Some("   \n")).as_deref(),
+        ),
+        "Authentication required",
+    );
+}
+
 /// Plays the agent's side of the handshake, answering `initialize` with `initialize_result`,
 /// and returns the content of the first `session/prompt`.
 async fn first_acp_prompt(
@@ -177,12 +207,15 @@ fn initial_files_reach_the_acp_runner_without_changing_the_pty_prompt() {
                 None,
                 server_api.clone(),
                 terminal_driver,
+                ShellType::Zsh,
                 None,
                 &HashMap::new(),
                 &[],
                 false,
+                Default::default(),
                 &HashMap::new(),
                 &ResolvedMCPServers::default(),
+                None,
                 None,
             );
             match old_codex_home {
@@ -258,7 +291,7 @@ fn initial_prompt_links_files_after_server_composed_text() {
         Some("system"),
         Some("recovery"),
         Some("context"),
-        &SessionOrigin::New,
+        true,
     );
     let files = [
         ResolvedFile {
@@ -308,43 +341,141 @@ fn initial_prompt_links_files_after_server_composed_text() {
 fn initial_prompt_without_files_keeps_the_existing_text() {
     let harness = AcpHarness::new(Harness::Codex).unwrap();
 
-    let text = harness.initial_prompt_text(
-        "hello",
-        Some("staged in config"),
-        Some(" "),
-        None,
-        &SessionOrigin::New,
-    );
+    let text =
+        harness.initial_prompt_text("hello", Some("staged in config"), Some(" "), None, true);
 
     assert_eq!(text, "hello");
 }
 
-#[test]
-fn a_resumed_session_is_not_sent_the_system_prompt_again() {
-    let harness = AcpHarness::new(Harness::Claude).unwrap();
+/// The session capabilities of an agent that announced `session_capabilities`.
+fn announced(session_capabilities: Value) -> SessionCapabilities {
+    serde_json::from_value(session_capabilities).unwrap()
+}
 
-    for method in [ReopenMethod::Resume, ReopenMethod::Load] {
-        let resumed = harness.initial_prompt_text(
+/// Claude's opening turn in a session opened as `origin`, by an agent that was or was not sent
+/// the system prompt on the request that opened it.
+fn claude_opening_turn(origin: &SessionOrigin, system_prompt_sent_with_session: bool) -> String {
+    AcpHarness::new(Harness::Claude)
+        .unwrap()
+        .initial_prompt_text(
             "inspect these",
             Some("system"),
             Some("recovery"),
             Some("context"),
-            &SessionOrigin::Resumed(method),
-        );
+            system_prompt_belongs_in_turn(origin, system_prompt_sent_with_session),
+        )
+}
+
+#[test]
+fn a_resumed_session_is_not_sent_the_system_prompt_again() {
+    for method in [ReopenMethod::Resume, ReopenMethod::Load] {
         assert_eq!(
-            resumed, "recovery\n\ncontext\n\ninspect these",
+            claude_opening_turn(&SessionOrigin::Resumed(method), false),
+            "recovery\n\ncontext\n\ninspect these",
             "{method:?}"
         );
     }
-    let fresh = harness.initial_prompt_text(
-        "inspect these",
-        Some("system"),
-        Some("recovery"),
-        Some("context"),
-        &SessionOrigin::ResumeMissed(ResumeMiss::NoTranscript),
+
+    assert_eq!(
+        claude_opening_turn(
+            &SessionOrigin::ResumeMissed(ResumeMiss::NoTranscript),
+            false
+        ),
+        "recovery\n\ncontext\n\nsystem\n\ninspect these"
+    );
+}
+
+#[test]
+fn a_system_prompt_sent_with_the_session_is_left_out_of_the_opening_turn() {
+    for origin in [
+        SessionOrigin::New,
+        SessionOrigin::Resumed(ReopenMethod::Resume),
+        SessionOrigin::Resumed(ReopenMethod::Load),
+        SessionOrigin::ResumeMissed(ResumeMiss::NoTranscript),
+    ] {
+        assert_eq!(
+            claude_opening_turn(&origin, true),
+            "recovery\n\ncontext\n\ninspect these",
+            "{origin:?}"
+        );
+    }
+}
+
+#[test]
+fn claude_sessions_carry_the_system_prompt_for_agents_that_take_one() {
+    let harness = AcpHarness::new(Harness::Claude).unwrap();
+    let system_prompt = harness.session_system_prompt(Some("system"));
+
+    for session_capabilities in [
+        json!({"systemPrompt": {"mode": {"override": {}}}}),
+        json!({"systemPrompt": {}}),
+    ] {
+        let sent = session_meta_for_system_prompt(
+            Harness::Claude,
+            system_prompt.as_deref(),
+            &announced(session_capabilities),
+        );
+        assert_eq!(
+            serde_json::to_value(sent).unwrap(),
+            json!({"systemPrompt": {"append": "system", "snapshot": false}})
+        );
+    }
+}
+
+#[test]
+fn agents_that_announce_no_system_prompt_are_not_sent_one_with_the_session() {
+    let harness = AcpHarness::new(Harness::Claude).unwrap();
+    let system_prompt = harness.session_system_prompt(Some("system"));
+
+    for session_capabilities in [json!({}), json!({"resume": {}})] {
+        let sent = session_meta_for_system_prompt(
+            Harness::Claude,
+            system_prompt.as_deref(),
+            &announced(session_capabilities),
+        );
+        assert!(sent.is_none());
+    }
+}
+
+#[test]
+fn a_blank_system_prompt_is_not_sent_with_the_session() {
+    let harness = AcpHarness::new(Harness::Claude).unwrap();
+
+    for system_prompt in [None, Some(""), Some(" \n")] {
+        assert_eq!(harness.session_system_prompt(system_prompt), None);
+    }
+}
+
+#[test]
+fn harnesses_that_stage_the_system_prompt_in_their_config_send_none_with_the_session() {
+    for harness in [Harness::Codex, Harness::Pi] {
+        let harness = AcpHarness::new(harness).unwrap();
+        assert_eq!(harness.session_system_prompt(Some("system")), None);
+    }
+}
+
+#[test]
+fn antigravity_sessions_carry_system_prompt_in_antigravity_meta() {
+    let harness = AcpHarness::new(Harness::Antigravity).unwrap();
+    let system_prompt = harness.session_system_prompt(Some("system"));
+
+    let sent = session_meta_for_system_prompt(
+        Harness::Antigravity,
+        system_prompt.as_deref(),
+        &announced(json!({})),
+    );
+    assert_eq!(
+        serde_json::to_value(sent).unwrap(),
+        json!({"antigravity": {"systemPrompt": {"append": "system"}}})
+    );
+    assert_eq!(
+        harness.initial_prompt_text("hello", Some("system"), None, None, true),
+        "hello"
     );
 
-    assert_eq!(fresh, "recovery\n\ncontext\n\nsystem\n\ninspect these");
+    let methods = AcpHarness::model_config_methods(Harness::Antigravity);
+    assert_eq!(methods.model, ConfigMethod::Acp);
+    assert_eq!(methods.reasoning, ConfigMethod::Acp);
 }
 
 // The session request carries credentials in these (forwarded API keys, MCP auth headers).

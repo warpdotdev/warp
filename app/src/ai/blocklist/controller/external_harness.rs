@@ -13,7 +13,7 @@ use warpui::{ModelContext, SingletonEntity};
 use super::response_stream::ResponseStreamId;
 use super::{BlocklistAIController, RequestInput};
 use crate::ai::agent::conversation::{ConversationDriver, ConversationStatus};
-use crate::ai::agent::{BaseUserQuery, CancellationReason};
+use crate::ai::agent::{BaseUserQuery, CancellationReason, RenderableAIError};
 use crate::ai::blocklist::history_model::{BlocklistAIHistoryModel, UpdateHistoryError};
 use crate::ai::blocklist::{QueuedQuery, QueuedQueryId, QueuedQueryModel};
 use crate::workspaces::user_workspaces::ResolvedTeamScope;
@@ -48,6 +48,7 @@ impl ExternalHarnessPrompt {
         attachments: Vec<AgentAttachment>,
         participant_id: ParticipantId,
         base: Option<BaseUserQuery>,
+        commit_attribution: bool,
     ) -> Self {
         let mut query = base
             .unwrap_or_else(|| BaseUserQuery::unattributed("shared_session_author_unavailable"))
@@ -58,7 +59,7 @@ impl ExternalHarnessPrompt {
         }
         let base = BaseUserQuery::from_proto(query);
         Self {
-            text: base.format_third_party_prompt(""),
+            text: base.format_third_party_prompt("", commit_attribution),
             attachments,
             participant_id,
             base: Some(base),
@@ -72,6 +73,15 @@ impl ExternalHarnessPrompt {
 pub(crate) struct ExternalHarnessCancel;
 
 impl BlocklistAIController {
+    pub(crate) fn set_harness_commit_attribution(&mut self, enabled: bool) {
+        self.harness_commit_attribution = enabled;
+    }
+
+    #[cfg(feature = "local_tty")]
+    pub(crate) fn harness_commit_attribution(&self) -> bool {
+        self.harness_commit_attribution
+    }
+
     /// Diverts prompts injected into the bound native conversation to an external harness.
     /// Shared-session prompts that were queued for the conversation before the sink existed
     /// (the conversation is bound at driver construction, long before the harness is up) are
@@ -190,6 +200,45 @@ impl BlocklistAIController {
         });
     }
 
+    /// Ends the harness-driven turn open on `stream_id` with a recognized user-facing error,
+    /// completing the stream directly so it bypasses `StreamFinished::Reason::InternalError`'s
+    /// generic wrapper while still sending a terminal event to shared-session viewers.
+    pub(in crate::ai) fn fail_external_harness_turn(
+        &mut self,
+        stream_id: &ResponseStreamId,
+        error: RenderableAIError,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let Some(conversation_id) =
+            BlocklistAIHistoryModel::as_ref(ctx).conversation_for_response_stream(stream_id)
+        else {
+            log::warn!("No conversation for external harness response stream {stream_id:?}");
+            return;
+        };
+        let finished = ResponseEvent {
+            r#type: Some(response_event::Type::Finished(StreamFinished {
+                reason: Some(stream_finished::Reason::InternalError(
+                    stream_finished::InternalError {
+                        message: error.to_string(),
+                    },
+                )),
+                ..Default::default()
+            })),
+        };
+        self.tee_response_event_to_viewers(&finished, conversation_id, ctx);
+        let terminal_surface_id = self.terminal_surface_id;
+        BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+            history.mark_response_stream_completed_with_error(
+                error,
+                /*recovery_pending*/ false,
+                stream_id,
+                conversation_id,
+                terminal_surface_id,
+                ctx,
+            );
+        });
+    }
+
     /// Marks `conversation_id` cancelled when an interrupt arrives with no turn to cut short.
     pub(in crate::ai) fn mark_external_harness_conversation_cancelled(
         &self,
@@ -254,6 +303,7 @@ impl BlocklistAIController {
                         attachments.to_vec(),
                         participant_id.clone(),
                         row.base_user_query().cloned(),
+                        self.harness_commit_attribution,
                     ),
                 ))
             })

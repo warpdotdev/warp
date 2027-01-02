@@ -34,7 +34,7 @@ use crate::ai::agent_sdk::driver::agent_setup::configured_skills::{
 use crate::ai::agent_sdk::driver::agent_setup::resolve_global_skills;
 use crate::ai::agent_sdk::driver::environment::{WorkspaceConfiguration, merge_repos_deduped};
 use crate::ai::agent_sdk::driver::git_credentials::restricted::{
-    self, CredentialStoreGuard, ManagedStoreOwner,
+    self, CredentialStoreGuard, ManagedStoreOwner, RunGitHubCredentialMode,
 };
 use crate::ai::agent_sdk::driver::mcp_startup::harness_takes_computer_use_config;
 use crate::ai::agent_sdk::driver::{
@@ -44,7 +44,7 @@ use crate::ai::agent_sdk::driver::{
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::ai::agent_sdk::{AgentDriverRunner, config_file, execution_config, mcp_config};
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::ai::GitCredential;
+use crate::server::server_api::ai::{GitCredential, credential_forge};
 use crate::server::server_api::prewarmed_sandbox::{
     PrewarmedSandboxClient, PrewarmedSandboxConfiguration, PrewarmedSandboxControlEvent,
     PrewarmedSandboxControlStream, PrewarmedSandboxState, is_prewarmed_sandbox_unavailable,
@@ -105,9 +105,25 @@ async fn prepare_and_wait(
         })
         .await?;
 
-    let config = api
+    let mut config = api
         .fetch_configuration(&sandbox_id, supports_deferred_repositories)
         .await?;
+    let mut standby_proxy_handle = None;
+    if config.credential_proxy_required {
+        let server_root_url = crate::ChannelState::server_root_url().to_string();
+        let standby_api_key = std::env::var("WARP_API_KEY")
+            .context("WARP_API_KEY is required for standby credential proxy bootstrap")?;
+        let (proxy_env, handle) =
+            super::driver::standby_credential_proxy::bootstrap_credential_proxy(
+                &server_root_url,
+                &standby_api_key,
+                true,
+            )
+            .await
+            .context("Failed to bootstrap standby credential proxy")?;
+        config.environment_variables.extend(proxy_env);
+        standby_proxy_handle = Some(handle);
+    }
     anyhow::ensure!(
         config.sandbox_id == sandbox_id,
         "Standby configuration sandbox ID does not match"
@@ -118,12 +134,29 @@ async fn prepare_and_wait(
     );
     let generation = config.generation.clone();
     let mode = config.github_credential_mode;
+    let repositories = standby_credential_repositories(&config)?;
+    let per_host = repositories.iter().any(|repo| {
+        repo.code_forge == Some(CodeForge::GitHub) && repo.code_forge_instance_uid.is_some()
+    });
+    anyhow::ensure!(
+        !per_host
+            || (!config.runner_preparation
+                && config.standby_renewal
+                && mode == GitHubCredentialMode::RestrictedInstallation),
+        "Qualified GitHub standby requires restricted per-host credentials and renewal"
+    );
     let owner = ManagedStoreOwner::Standby {
         sandbox_id: sandbox_id.clone(),
         generation: generation.clone(),
     };
     let _credentials = CredentialStoreGuard::new(owner.clone());
-    if mode == GitHubCredentialMode::RestrictedInstallation {
+    if per_host {
+        restricted::prepare_per_host_standby_credentials(
+            &owner,
+            config.git_credentials.clone(),
+            &repositories,
+        )?;
+    } else if mode == GitHubCredentialMode::RestrictedInstallation {
         restricted::prepare_standby_credentials(&owner, config.git_credentials.clone())?;
     }
     let expires_at = config.expires_at;
@@ -154,6 +187,7 @@ async fn prepare_and_wait(
                 prepare(
                     &foreground,
                     config,
+                    per_host,
                     supports_deferred_repositories,
                     &setup_events,
                     preparation_registration,
@@ -176,9 +210,15 @@ async fn prepare_and_wait(
         },
         |driver_spawner, assignment| {
             *assigned_driver.lock().unwrap() = Some(driver_spawner.clone());
-            graduate_sandbox(driver_spawner, assignment, supports_deferred_repositories).boxed()
+            graduate_sandbox(
+                driver_spawner,
+                assignment,
+                supports_deferred_repositories,
+                standby_proxy_handle,
+            )
+            .boxed()
         },
-        |(spawner, task, credentials)| {
+        |(spawner, task, credentials, _proxy_handle)| {
             async move {
                 let result = AgentDriver::run_prewarmed_assignment(&spawner, task).await;
                 drop(credentials);
@@ -196,6 +236,7 @@ async fn prepare_and_wait(
                         renewal_config,
                         &owner,
                         registration,
+                        per_host,
                         supports_deferred_repositories,
                     )
                     .await
@@ -251,6 +292,20 @@ async fn prepare_and_wait(
     result
 }
 
+fn standby_credential_repositories(
+    config: &PrewarmedSandboxConfiguration,
+) -> anyhow::Result<Vec<SourceRepo>> {
+    let mut repositories: Vec<_> =
+        execution_config::repositories(config.preparation.repositories.clone())?
+            .into_iter()
+            .flat_map(|repo| std::iter::once(repo.source).chain(repo.clone_from))
+            .collect();
+    repositories.extend(execution_config::deferred_repositories(
+        config.preparation.deferred_repositories.clone(),
+    )?);
+    Ok(repositories)
+}
+
 fn configuration_credential_expiry(
     config: &PrewarmedSandboxConfiguration,
 ) -> anyhow::Result<Option<DateTime<Utc>>> {
@@ -293,6 +348,7 @@ fn validate_configuration_refresh(
             && refreshed.git_credentials.iter().all(|credential| {
                 expected.git_credentials.iter().any(|previous| {
                     credential.host == previous.host
+                        && credential.code_forge == previous.code_forge
                         && credential.username == previous.username
                         && credential.email == previous.email
                         && credential.repository_scope == previous.repository_scope
@@ -309,6 +365,7 @@ async fn renew_configuration_credentials(
     config: PrewarmedSandboxConfiguration,
     owner: &ManagedStoreOwner,
     registration: standby_renewal::Registration,
+    per_host: bool,
     supports_deferred_repositories: bool,
 ) -> anyhow::Result<()> {
     let Some(initial_expiry) = configuration_credential_expiry(&config)? else {
@@ -331,17 +388,26 @@ async fn renew_configuration_credentials(
         },
         |replacement| validate_configuration_refresh(&config, replacement),
         |replacement| {
-            if replacement.github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+            if per_host {
+                restricted::refresh_per_host_standby_credentials(
+                    owner,
+                    replacement.git_credentials,
+                )?;
+            } else if replacement.github_credential_mode
+                == GitHubCredentialMode::RestrictedInstallation
+            {
                 restricted::apply_standby_refresh(owner, replacement.git_credentials)?;
             } else {
                 let credentials = replacement
                     .git_credentials
                     .into_iter()
                     .map(|credential| GitCredential {
+                        code_forge: credential.code_forge.map(credential_forge),
                         host: credential.host,
                         username: credential.username,
                         token: credential.token,
                         email: credential.email,
+                        refresh_after: None,
                     })
                     .collect::<Vec<_>>();
                 git_credentials::write_git_credentials(&credentials)?;
@@ -578,6 +644,7 @@ struct Assignment {
     runtime_env: HashMap<String, String>,
     api_key: String,
     expires_at: DateTime<Utc>,
+    credential_proxy_required: bool,
 }
 
 /// Waits until both preparation and the assignment are in hand. Returns `None` when the server
@@ -609,6 +676,7 @@ async fn wait_for_assignment<P>(
                     runtime_env,
                     api_key,
                     expires_at,
+                    credential_proxy_required,
                 } => {
                     if let Some(held) = &held {
                         anyhow::ensure!(
@@ -630,6 +698,7 @@ async fn wait_for_assignment<P>(
                         runtime_env,
                         api_key,
                         expires_at,
+                        credential_proxy_required,
                     });
                 }
                 PrewarmedSandboxControlEvent::Retired { .. } => return Ok(None),
@@ -777,9 +846,35 @@ async fn run_lifecycle<'a, P, R>(
 
 async fn graduate_sandbox(
     driver_spawner: ModelSpawner<AgentDriver>,
-    assignment: Assignment,
+    mut assignment: Assignment,
     supports_deferred_repositories: bool,
-) -> anyhow::Result<(ModelSpawner<AgentDriver>, Task, CredentialStoreGuard)> {
+    mut standby_proxy_handle: Option<super::driver::standby_credential_proxy::StandbyProxyHandle>,
+) -> anyhow::Result<(
+    ModelSpawner<AgentDriver>,
+    Task,
+    CredentialStoreGuard,
+    Option<super::driver::standby_credential_proxy::StandbyProxyHandle>,
+)> {
+    if let Some(mut handle) = standby_proxy_handle.take() {
+        handle.teardown();
+    }
+    super::driver::standby_credential_proxy::clear_credential_proxy_env(
+        &mut assignment.runtime_env,
+    );
+    let mut execution_proxy_handle = None;
+    if assignment.credential_proxy_required {
+        let server_root_url = crate::ChannelState::server_root_url().to_string();
+        let (proxy_env, handle) =
+            super::driver::standby_credential_proxy::bootstrap_credential_proxy(
+                &server_root_url,
+                &assignment.api_key,
+                false,
+            )
+            .await
+            .context("Failed to bootstrap execution credential proxy")?;
+        assignment.runtime_env.extend(proxy_env);
+        execution_proxy_handle = Some(handle);
+    }
     let credentials = CredentialStoreGuard::new(ManagedStoreOwner::Task(
         assignment.execution_config.task_id.inner().to_owned(),
     ));
@@ -793,7 +888,7 @@ async fn graduate_sandbox(
     )
     .await
     .context("Failed to prepare pre-warmed sandbox assignment")?;
-    Ok((driver_spawner, task, credentials))
+    Ok((driver_spawner, task, credentials, execution_proxy_handle))
 }
 
 /// How long to wait before exiting, given a deadline. Saturates at zero so an already-expired
@@ -809,6 +904,7 @@ fn wait_window(expires_at: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
 async fn prepare(
     foreground: &ModelSpawner<AgentDriverRunner>,
     config: PrewarmedSandboxConfiguration,
+    per_host: bool,
     supports_deferred_repositories: bool,
     setup_events: &SetupClientEventReporter,
     registration: Option<standby_renewal::Registration>,
@@ -888,10 +984,12 @@ async fn prepare(
                     .git_credentials
                     .iter()
                     .map(|credential| GitCredential {
+                        code_forge: credential.code_forge.map(credential_forge),
                         host: credential.host.clone(),
                         token: credential.token.clone(),
                         username: credential.username.clone(),
                         email: credential.email.clone(),
+                        refresh_after: None,
                     })
                     .collect::<Vec<_>>();
                 apply_git_credentials(&credentials)?;
@@ -961,7 +1059,15 @@ async fn prepare(
         Vec::new()
     };
     let options = AgentDriverOptions {
-        github_credential_mode: config.github_credential_mode,
+        github_credential_mode: match (config.github_credential_mode, per_host) {
+            (GitHubCredentialMode::Legacy, _) => RunGitHubCredentialMode::Legacy,
+            (GitHubCredentialMode::RestrictedInstallation, true) => {
+                RunGitHubCredentialMode::RestrictedPerHost
+            }
+            (GitHubCredentialMode::RestrictedInstallation, false) => {
+                RunGitHubCredentialMode::RestrictedInstallation
+            }
+        },
         credential_store_owner: Some(ManagedStoreOwner::Standby {
             sandbox_id: config.sandbox_id,
             generation: config.generation,

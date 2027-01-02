@@ -42,8 +42,8 @@ pub fn upsert_folders(
                         .first(conn)?;
                     Ok(folder_id)
                 }),
-                Box::new(move |conn, folder_id| {
-                    diesel::update(folders.filter(schema::folders::dsl::id.eq(folder_id)))
+                Box::new(move |conn, folder_ids| {
+                    diesel::update(folders.filter(schema::folders::dsl::id.eq_any(folder_ids)))
                         .set((
                             name.eq(folder_clone.model().name.clone()),
                             is_open.eq(folder_clone.model().is_open),

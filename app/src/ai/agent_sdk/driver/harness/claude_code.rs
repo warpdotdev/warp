@@ -15,11 +15,13 @@ use tempfile::NamedTempFile;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_core::safe_info;
+use warp_harness_usage::api::HarnessSessionOrigin;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner};
 
+use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
 use super::claude_transcript::{
@@ -31,7 +33,7 @@ use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_block,
 };
 use super::json_utils::{read_json_file_or_default, write_json_file};
-use super::skill_dirs_publish::HarnessSupportSkills;
+use super::skill_dirs_publish::{BundledHarnessSkillExclusions, HarnessSupportSkills};
 use super::transcript_persistence::{
     UploadedTranscriptUsage, capture_transcript_with_retry, upload_captured_transcript,
 };
@@ -135,6 +137,13 @@ impl ThirdPartyHarness for ClaudeHarness {
         })))
     }
 
+    fn gateway_config(
+        &self,
+        gateway: &ResolvedGateway,
+    ) -> Result<GatewayLaunchConfig, AgentDriverError> {
+        gateway_config(gateway).map_err(AgentDriverError::ConfigBuildFailed)
+    }
+
     fn build_runner(
         &self,
         prompt: &str,
@@ -147,13 +156,16 @@ impl ThirdPartyHarness for ClaudeHarness {
         task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
         factory_repository_contract: bool,
+        _bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_claude_environment_config(
@@ -163,6 +175,7 @@ impl ThirdPartyHarness for ClaudeHarness {
             skill_dirs,
             factory_repository_contract,
             HarnessSupportSkills::Plugin,
+            gateway,
         )
         .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
             harness: self.cli_agent().command_prefix().to_owned(),
@@ -195,6 +208,7 @@ impl ThirdPartyHarness for ClaudeHarness {
             task_id,
             server_api,
             terminal_driver,
+            shell_type,
             claude_resume,
             &resolved_mcp_servers.configs,
         )?))
@@ -266,14 +280,15 @@ enum ClaudeRunnerState {
 }
 
 struct ClaudeHarnessRunner {
+    command: String,
     /// The CLI name used to invoke Claude Code.
     cli_name: String,
     /// Held so the temp file is cleaned up when the runner is dropped.
-    temp_prompt_file: NamedTempFile,
+    _temp_prompt_file: NamedTempFile,
     /// Held so the system prompt temp file is cleaned up when the runner is dropped.
-    temp_system_prompt_file: Option<NamedTempFile>,
+    _temp_system_prompt_file: Option<NamedTempFile>,
     /// Held so the MCP config temp file lives until the CLI exits.
-    temp_mcp_config_file: Option<NamedTempFile>,
+    _temp_mcp_config_file: Option<NamedTempFile>,
     client: Arc<dyn HarnessSupportClient>,
     server_api: Arc<ServerApi>,
     terminal_driver: ModelHandle<TerminalDriver>,
@@ -300,6 +315,7 @@ impl ClaudeHarnessRunner {
         task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<ClaudeResumeInfo>,
         resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
     ) -> Result<Self, AgentDriverError> {
@@ -337,17 +353,41 @@ impl ClaudeHarnessRunner {
             .transpose()
             .map_err(AgentDriverError::ConfigBuildFailed)?;
         let client: Arc<dyn HarnessSupportClient> = server_api.clone();
+        let command = claude_command(
+            cli_command,
+            &session_id,
+            &temp_file.path().display().to_string(),
+            temp_system_prompt_file
+                .as_ref()
+                .map(|file| file.path().display().to_string())
+                .as_deref(),
+            temp_mcp_config_file
+                .as_ref()
+                .map(|file| file.path().display().to_string())
+                .as_deref(),
+            preexisting_conversation_id.is_some(),
+            shell_type,
+        );
 
         Ok(Self {
+            command,
             cli_name: cli_command.to_string(),
-            temp_prompt_file: temp_file,
-            temp_system_prompt_file,
-            temp_mcp_config_file,
+            _temp_prompt_file: temp_file,
+            _temp_system_prompt_file: temp_system_prompt_file,
+            _temp_mcp_config_file: temp_mcp_config_file,
             client,
             server_api,
             terminal_driver,
             state: Mutex::new(ClaudeRunnerState::Preexec),
-            persistence: HarnessPersistence::default(),
+            persistence: {
+                let persistence = HarnessPersistence::default();
+                persistence.set_session_origin(if preexisting_conversation_id.is_some() {
+                    HarnessSessionOrigin::Resumed
+                } else {
+                    HarnessSessionOrigin::Fresh
+                });
+                persistence
+            },
             session_id,
             harness_working_dir: harness_working_dir.to_path_buf(),
             parent_bridge,
@@ -502,39 +542,15 @@ impl HarnessRunner for ClaudeHarnessRunner {
             .await?;
         log::info!("Claude harness startup: stage=message_bridge event=completed");
 
-        let cli_name = self.cli_name.clone();
-        let session_id = self.session_id;
-        let prompt_path = self.temp_prompt_file.path().display().to_string();
-        let system_prompt_path = self
-            .temp_system_prompt_file
-            .as_ref()
-            .map(|file| file.path().display().to_string());
-        let mcp_config_path = self
-            .temp_mcp_config_file
-            .as_ref()
-            .map(|file| file.path().display().to_string());
-        let resuming = self.preexisting_conversation_id.is_some();
+        let command = self.command.clone();
         let terminal_driver = self.terminal_driver.clone();
         log::info!("Claude harness startup: stage=command_start event=started");
         let command_handle = setup_events
             .record_result(SetupStep::ClaudeCommandStart, async {
                 let command_handle = match foreground
                     .spawn(move |_, ctx| {
-                        terminal_driver.update(ctx, |driver, ctx| {
-                            let shell_type = driver
-                                .active_session_shell_type(ctx)
-                                .unwrap_or(ShellType::Bash);
-                            let command = claude_command(
-                                &cli_name,
-                                &session_id,
-                                &prompt_path,
-                                system_prompt_path.as_deref(),
-                                mcp_config_path.as_deref(),
-                                resuming,
-                                shell_type,
-                            );
-                            driver.execute_command(&command, ctx)
-                        })
+                        terminal_driver
+                            .update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
                     })
                     .await??
                     .await
@@ -726,11 +742,12 @@ pub(crate) fn prepare_claude_environment_config(
     skill_dirs: &[PathBuf],
     factory_repository_contract: bool,
     harness_support_skills: HarnessSupportSkills,
+    gateway: Option<&ResolvedGateway>,
 ) -> Result<()> {
     let claude_json_path = claude_global_config_path()?;
     let claude_dir = claude_config_dir()?;
     let claude_settings_path = claude_dir.join(CLAUDE_SETTINGS_FILE_NAME);
-    let api_key_suffix = resolve_anthropic_api_key_suffix(resolved_env_vars);
+    let api_key_suffix = resolve_anthropic_api_key_suffix(resolved_env_vars, gateway);
     prepare_claude_config(
         &claude_json_path,
         harness_working_dir,
@@ -933,7 +950,11 @@ struct ClaudeSettings {
 /// suffix length that Claude Code truncates keys to.
 fn resolve_anthropic_api_key_suffix(
     resolved_env_vars: &HashMap<OsString, OsString>,
+    gateway: Option<&ResolvedGateway>,
 ) -> Option<String> {
+    if let Some(gateway) = gateway {
+        return suffix_of(gateway.api_key()).map(str::to_owned);
+    }
     // Worker-injected process env wins.
     if let Ok(key) = std::env::var(ANTHROPIC_API_KEY_ENV)
         && !key.is_empty()
@@ -1022,6 +1043,47 @@ pub(crate) fn serialize_claude_mcp_config(
             .collect(),
     };
     serde_json::to_string_pretty(&config).context("Failed to serialize Claude MCP config")
+}
+
+pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<GatewayLaunchConfig> {
+    anyhow::ensure!(
+        matches!(gateway.protocol, GatewayProtocol::AnthropicMessages),
+        "Claude gateway requires the Messages protocol"
+    );
+    let mut env = HashMap::new();
+    for name in [
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    ] {
+        env.insert(name.into(), gateway.model.clone().into());
+    }
+    for name in [
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    ] {
+        env.insert(name.into(), "".into());
+    }
+    if let Some(config) = &gateway.model_configuration {
+        env.insert(
+            "CLAUDE_CODE_MAX_CONTEXT_TOKENS".into(),
+            config.context_window.to_string().into(),
+        );
+        env.insert(
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS".into(),
+            config.max_output_tokens.to_string().into(),
+        );
+    }
+    env.insert("ANTHROPIC_BASE_URL".into(), gateway.base_url()?.into());
+    env.insert("ANTHROPIC_API_KEY".into(), gateway.api_key().into());
+    Ok(GatewayLaunchConfig {
+        model: gateway.model.clone(),
+        env,
+    })
 }
 
 #[cfg(test)]

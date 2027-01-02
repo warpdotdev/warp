@@ -10,6 +10,8 @@ use futures::future::BoxFuture;
 #[cfg(not(target_family = "wasm"))]
 use warp_core::send_telemetry_from_ctx;
 #[cfg(not(target_family = "wasm"))]
+use warp_features::FeatureFlag;
+#[cfg(not(target_family = "wasm"))]
 use warpui::SingletonEntity;
 use warpui::{Entity, ModelContext};
 
@@ -40,8 +42,10 @@ impl StopRecordingExecutor {
         _ctx: &mut ModelContext<Self>,
     ) -> bool {
         let ExecuteActionInput { action, .. } = input;
-        matches!(action.action, AIAgentActionType::StopRecording { .. })
-            && video_recording_enabled()
+        matches!(
+            action.action,
+            AIAgentActionType::StopRecording { .. } | AIAgentActionType::Narrate { .. }
+        ) && video_recording_enabled()
     }
 
     #[cfg_attr(target_family = "wasm", allow(unused_variables))]
@@ -61,6 +65,25 @@ impl StopRecordingExecutor {
                 action,
                 conversation_id,
             } = input;
+            if let AIAgentActionType::Narrate { text } = &action.action {
+                use ai::agent::action_result::NarrateResult;
+                if !FeatureFlag::ComputerUseNarration.is_enabled() || !video_recording_enabled() {
+                    return ActionExecution::<()>::Sync(AIAgentActionResultType::Narrate(
+                        NarrateResult::Error("Narration is unavailable.".into()),
+                    ))
+                    .into();
+                }
+                let result = RecordingController::handle(ctx).update(ctx, |controller, _| {
+                    controller.narrate(conversation_id, text)
+                });
+                return ActionExecution::<()>::Sync(AIAgentActionResultType::Narrate(
+                    match result {
+                        Ok(()) => NarrateResult::Recorded,
+                        Err(error) => NarrateResult::Error(error.to_owned()),
+                    },
+                ))
+                .into();
+            }
             let AIAgentActionType::StopRecording {
                 recording_id,
                 should_persist,

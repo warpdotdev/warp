@@ -118,7 +118,7 @@ fn git_identity_bootstrap_subprocess() {
         .mock("POST", "/graphql/v2")
         .match_query(Matcher::UrlEncoded(
             "op".into(),
-            "TaskGitCredentials".into(),
+            "TaskGitCredentialsWithRefreshAfter".into(),
         ))
         .with_status(200)
         .with_body(
@@ -146,7 +146,8 @@ fn git_identity_bootstrap_subprocess() {
             TASK_ID,
             false,
             false,
-            super::GitHubCredentialMode::Legacy,
+            super::RunGitHubCredentialMode::Legacy,
+            None,
         )
         .await
         .unwrap();
@@ -570,9 +571,9 @@ fn deferred_capability_bootstrap_subprocess() {
         .with_body(
             json!({"data": {
                 "task": {"__typename": "TaskOutput", "task": {
-                    "executionConfig": config, "attachments": []
+                    "qualified_execution_config": config, "attachments": []
                 }},
-                "taskSecrets": {"__typename": "TaskSecretsOutput", "secrets": []}
+                "taskSecrets": {"__typename": "TaskSecretsOutput", "secrets": [], "gateway": null}
             }})
             .to_string(),
         )
@@ -589,7 +590,7 @@ fn deferred_capability_bootstrap_subprocess() {
         .mock("POST", "/graphql/v2")
         .match_query(Matcher::UrlEncoded(
             "op".into(),
-            "TaskGitCredentials".into(),
+            "TaskGitCredentialsWithRefreshAfter".into(),
         ))
         .match_request(move |request| {
             let body: serde_json::Value = serde_json::from_slice(request.body().unwrap()).unwrap();
@@ -812,11 +813,15 @@ fn driver_validation_uses_live_repository_membership() {
         "added-after-dispatch".to_string(),
     )];
     let repository_preparation_overrides = vec![RepositoryPreparationOverride {
+        git_host: None,
+        code_forge_instance_uid: None,
         code_forge: RepositoryForge::GitHub,
         repo_owner: "WarpDotDev".to_string(),
         repo_name: "Warp".to_string(),
         head: RepositoryHeadRef::CommitSha("0123456789abcdef0123456789abcdef01234567".to_string()),
         clone_from: Some(warp_cli::agent::RepositoryIdentity {
+            git_host: None,
+            code_forge_instance_uid: None,
             code_forge: RepositoryForge::GitHub,
             repo_owner: "warpdotdev".to_string(),
             repo_name: "warp-for-benchmarks".to_string(),
@@ -854,10 +859,8 @@ fn team(uid: i64, name: &str) -> Team {
         uid: ServerId::from(uid),
         name: name.to_string(),
         color: None,
-        invite_link: None,
         members: vec![],
         pending_email_invites: vec![],
-        invite_link_domain_restrictions: vec![],
         billing_metadata: Default::default(),
         stripe_customer_id: None,
         settings: Default::default(),
@@ -889,9 +892,11 @@ fn initialize_team_scope_test_app(app: &mut App, teams: Vec<Team>) {
 pub(crate) fn agent_driver_options() -> AgentDriverOptions {
     AgentDriverOptions {
         working_dir: std::env::current_dir().unwrap(),
+        gateway: None,
         task_id: None,
         execution_id: None,
         use_factory_repositories: false,
+        bundled_harness_skill_exclusions: Default::default(),
         github_credential_mode: Default::default(),
         credential_store_owner: None,
         experimental: None,
@@ -1807,7 +1812,7 @@ fn local_task_keeps_git_configuration_and_managed_mcp() {
         assert!(matches!(specs.as_slice(), [MCPSpec::WellKnown(id)] if id == "github"));
         assert_eq!(
             options.github_credential_mode,
-            super::GitHubCredentialMode::Legacy
+            super::RunGitHubCredentialMode::Legacy
         );
         assert!(options.strict_mcp_startup);
         assert!(options.execution_id.is_none());

@@ -60,6 +60,46 @@ pub(super) fn with_home(
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[test]
+fn publisher_uses_the_driver_managed_github_store() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut response = validated_response()?;
+    response.credentials[0].token = "ghs_test-installation".into();
+    let expected = response.credentials[0].token.clone();
+    let mut store = ManagedStore {
+        owner: ManagedStoreOwner::Task("test".into()),
+        directory: directory.path().to_owned(),
+        per_host: None,
+        refresh_at: None,
+        provider_refresh_at: HashMap::new(),
+        expires_at: None,
+    };
+    apply_github(&mut store, &response)?;
+    let path = directory.path().join(GITHUB_CREDENTIAL_FILE);
+    assert_eq!(read_publish_token(&path)?, expected);
+
+    clear_store(&mut store)?;
+    assert!(read_publish_token(&path).is_err());
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn publisher_refuses_a_symlink_to_a_credential_file() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let target = tempfile::tempdir()?;
+    write_store(
+        target.path(),
+        "https://x-access-token:ghs_test-installation@github.com\n",
+    )?;
+    let path = directory.path().join(GITHUB_CREDENTIAL_FILE);
+    std::os::unix::fs::symlink(target.path().join(GITHUB_CREDENTIAL_FILE), &path)?;
+
+    assert!(read_publish_token(&path).is_err());
+    Ok(())
+}
+
 fn now() -> DateTime<Utc> {
     DateTime::from_timestamp(1_800_000_000, 0).unwrap()
 }
@@ -67,8 +107,11 @@ fn now() -> DateTime<Utc> {
 pub(super) fn response() -> RestrictedTaskGitCredentialsOutput {
     RestrictedTaskGitCredentialsOutput {
         github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+        removed_hosts: None,
         failed_hosts: Vec::new(),
         credentials: vec![RestrictedTaskGitCredential {
+            github_credential_mode: None,
+            code_forge: None,
             host: "github.com".into(),
             token: "installation-test-token".into(),
             username: Some("test-bot[bot]".into()),
@@ -85,6 +128,8 @@ pub(super) fn validated_response() -> Result<ValidatedCredentials> {
 
 fn other_forge_credential(host: &str) -> RestrictedTaskGitCredential {
     RestrictedTaskGitCredential {
+        github_credential_mode: None,
+        code_forge: None,
         host: host.into(),
         token: "other-forge-test-token".into(),
         username: None,
@@ -327,7 +372,7 @@ fn restricted_mode_uses_restricted_credentials() -> Result<()> {
         |_| {
             assert_eq!(
                 credential_mode(Some("restricted_installation"))?,
-                GitHubCredentialMode::RestrictedInstallation
+                RunGitHubCredentialMode::RestrictedInstallation
             );
             Ok(())
         },
@@ -337,7 +382,7 @@ fn restricted_mode_uses_restricted_credentials() -> Result<()> {
 #[test]
 fn absent_mode_uses_legacy_credentials() -> Result<()> {
     with_home("absent_mode_uses_legacy_credentials", &[], |_| {
-        assert_eq!(credential_mode(None)?, GitHubCredentialMode::Legacy);
+        assert_eq!(credential_mode(None)?, RunGitHubCredentialMode::Legacy);
         Ok(())
     })
 }
@@ -397,10 +442,12 @@ fn github_refresh_failure_preserves_other_forge_store() -> Result<()> {
             prepare("task")?;
             let mut credentials = validated_response()?;
             credentials.credentials.push(GitCredential {
+                code_forge: None,
                 host: "gitlab.com".into(),
                 token: "gitlab-test-token".into(),
                 username: Some("oauth2".into()),
                 email: None,
+                refresh_after: None,
             });
             apply_refresh("task", Ok(credentials))?;
 
@@ -438,7 +485,7 @@ fn third_party_run_options_preserve_restricted_github_environment() -> Result<()
                 for transport in [HarnessTransport::Pty, HarnessTransport::Acp] {
                     let (_, config) = split_run_options(AgentDriverOptions {
                         working_dir: home.to_path_buf(),
-                        github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+                        github_credential_mode: RunGitHubCredentialMode::RestrictedInstallation,
                         task_id: Some("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()),
                         selected_harness: harness,
                         harness_transport: transport,
@@ -480,7 +527,7 @@ fn third_party_run_options_reject_git_configuration_overrides() -> Result<()> {
         |home| {
             let result = split_run_options(AgentDriverOptions {
                 working_dir: home.to_path_buf(),
-                github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+                github_credential_mode: RunGitHubCredentialMode::RestrictedInstallation,
                 task_id: Some("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()),
                 selected_harness: Harness::Claude,
                 environment_variables: HashMap::from([(
@@ -560,7 +607,7 @@ fn inherited_github_token_is_cleared_from_child_environment() -> Result<()> {
             assert!(prepare("task").is_ok());
             assert!(home.join(".warp/github-git/task").exists());
             assert_eq!(
-                restricted_child_environment("task")?[OsStr::new("GH_TOKEN")],
+                restricted_child_environment("task", false)?[OsStr::new("GH_TOKEN")],
                 ""
             );
             Ok(())
@@ -714,7 +761,7 @@ fn child_environment_removes_github_authentication() -> Result<()> {
         "child_environment_removes_github_authentication",
         &[],
         |home| {
-            let env = restricted_child_environment("task")?;
+            let env = restricted_child_environment("task", false)?;
             assert_eq!(env.get(OsStr::new("GH_TOKEN")), Some(&OsString::new()));
             assert_eq!(env.get(OsStr::new("GITHUB_TOKEN")), Some(&OsString::new()));
             assert_eq!(
@@ -777,7 +824,7 @@ fn ambient_helpers_and_credentials_do_not_block_managed_setup() -> Result<()> {
                 "unrelated fixture"
             );
             assert_eq!(
-                restricted_child_environment("task")?[OsStr::new("GH_TOKEN")],
+                restricted_child_environment("task", false)?[OsStr::new("GH_TOKEN")],
                 ""
             );
             let output = Command::new("git")
@@ -966,6 +1013,7 @@ fn partial_refresh_clears_failed_github_and_updates_other_forge() -> Result<()> 
             apply_refresh("task", Ok(validated_response()?))?;
             let response = RestrictedTaskGitCredentialsOutput {
                 github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+                removed_hosts: None,
                 credentials: vec![other_forge_credential("gitlab.com")],
                 failed_hosts: vec!["github.com".into()],
             };
@@ -1057,12 +1105,12 @@ fn bootstrap_stops_after_bounded_temporary_failures() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(4)
-                .returning(|_, _, _, _, _| Err(temporary_error()));
+                .returning(|_| Err(temporary_error()));
             let client: Arc<dyn AIClient> = Arc::new(client);
 
             assert!(
                 futures::executor::block_on(bootstrap_restricted_credentials(
-                    "task", &client, false
+                    "task", &client, false, None
                 ))
                 .is_err()
             );
@@ -1091,8 +1139,8 @@ fn bootstrap_does_not_install_partial_credentials() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .withf(|_, _, partial, _, providers| !partial && providers.is_none())
-                .returning(|_, _, _, _, _| {
+                .withf(|req| !req.accepts_partial_refresh && req.providers.is_none())
+                .returning(|_| {
                     let mut response = live_response();
                     response.failed_hosts.push("gitlab.com".into());
                     Ok(response)
@@ -1101,7 +1149,7 @@ fn bootstrap_does_not_install_partial_credentials() -> Result<()> {
 
             assert!(
                 futures::executor::block_on(bootstrap_restricted_credentials(
-                    "task", &client, false
+                    "task", &client, false, None
                 ))
                 .is_err()
             );
@@ -1135,8 +1183,12 @@ fn failed_gitlab_refresh_still_updates_github() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .withf(|task, _, partial, factory, _| task == "task" && *partial && *factory)
-                .returning(|_, _, _, _, _| {
+                .withf(|req| {
+                    req.task_id == "task"
+                        && req.accepts_partial_refresh
+                        && req.use_factory_repositories
+                })
+                .returning(|_| {
                     let mut response = live_response();
                     response.failed_hosts.push("gitlab.com".into());
                     Ok(response)
@@ -1197,7 +1249,7 @@ fn explicit_driver_mode_cannot_be_overridden_by_task_environment() -> Result<()>
         |home| {
             let (_, config) = split_run_options(AgentDriverOptions {
                 working_dir: home.into(),
-                github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+                github_credential_mode: RunGitHubCredentialMode::RestrictedInstallation,
                 credential_store_owner: Some(ManagedStoreOwner::Standby {
                     sandbox_id: "sandbox".into(),
                     generation: "generation".into(),
@@ -1210,7 +1262,7 @@ fn explicit_driver_mode_cannot_be_overridden_by_task_environment() -> Result<()>
             })?;
             assert_eq!(
                 config.github_credential_mode,
-                GitHubCredentialMode::RestrictedInstallation
+                RunGitHubCredentialMode::RestrictedInstallation
             );
             assert_eq!(
                 config.resolved_env_vars[OsStr::new("WARP_GITHUB_CREDENTIAL_MODE")],

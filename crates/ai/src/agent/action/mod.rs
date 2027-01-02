@@ -161,6 +161,10 @@ pub enum AIAgentActionType {
         window: Option<computer_use::Target>,
     },
 
+    Narrate {
+        text: String,
+    },
+
     /// AI requested to stop an in-progress recording. When `should_persist` is
     /// false the recording is discarded instead of uploaded; an unset proto
     /// field defaults to `true` (persist).
@@ -395,6 +399,9 @@ impl AIAgentActionType {
             Self::StartRecording { .. } => {
                 AIAgentActionResultType::StartRecording(StartRecordingResult::Cancelled)
             }
+            Self::Narrate { .. } => AIAgentActionResultType::Narrate(
+                crate::agent::action_result::NarrateResult::Cancelled,
+            ),
             Self::StopRecording { .. } => {
                 AIAgentActionResultType::StopRecording(StopRecordingResult::Cancelled)
             }
@@ -453,6 +460,7 @@ impl AIAgentActionType {
             }
             Self::RequestComputerUse(_) => "Request computer use".to_string(),
             Self::StartRecording { .. } => "Start recording".to_string(),
+            Self::Narrate { .. } => "Narrate".to_owned(),
             Self::StopRecording { .. } => "Stop recording".to_string(),
             Self::ReadSkill(_) => "Read skill".to_string(),
             Self::FetchConversation { .. } => "Fetch conversation".to_string(),
@@ -618,6 +626,7 @@ impl Display for AIAgentActionType {
             AIAgentActionType::StartRecording { .. } => {
                 write!(f, "StartRecording")
             }
+            AIAgentActionType::Narrate { .. } => write!(f, "Narrate"),
             AIAgentActionType::StopRecording {
                 recording_id,
                 should_persist,

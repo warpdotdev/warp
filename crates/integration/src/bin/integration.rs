@@ -78,6 +78,8 @@ pub fn main() -> Result<()> {
         }
     }
 
+    warp::features::init_feature_flags();
+
     let tests = register_tests();
     let test_name = args
         .integration_test_name
@@ -89,7 +91,11 @@ pub fn main() -> Result<()> {
         panic!("test not found for args: {:#?}", env::args());
     };
     #[cfg_attr(not(unix), allow(unused_variables))]
-    let driver = builder.build(test_name, true);
+    let mut driver = builder.build(test_name, true);
+    if !driver.check_should_run_or_cleanup() {
+        println!("Skipping integration test: {test_name}");
+        return Ok(());
+    }
 
     // Before actually running the test, make sure we won't accidentally stop
     // on any of the real user's configuration or rcfiles.

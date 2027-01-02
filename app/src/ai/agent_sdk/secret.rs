@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::{self, IsTerminal as _, Read};
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
@@ -7,13 +8,14 @@ use cloud_objects::cloud_object::Owner;
 use cloud_objects::ids::ServerId;
 use comfy_table::Cell;
 use inquire::{Confirm, InquireError, Password};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use warp_cli::GlobalOptions;
 use warp_cli::agent::OutputFormat;
 use warp_cli::scope::ObjectScope;
 use warp_cli::secret::{
     AnthropicMethod, CodexMethod, CreateProvider, CreateSecretArgs, DeleteSecretArgs,
-    ListSecretsArgs, SecretCommand, SecretType, UpdateSecretArgs, ValueArgs,
+    IntegrationAppType, LinearMethod, ListSecretsArgs, SecretCommand, SecretType, UpdateSecretArgs,
+    ValueArgs,
 };
 use warp_features::FeatureFlag;
 use warp_graphql::managed_secrets::{ManagedSecret, ManagedSecretType};
@@ -33,12 +35,24 @@ use crate::util::time_format::format_approx_duration_from_now_utc;
 struct SecretInfo {
     name: String,
     scope: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", serialize_with = "serialize_secret_type")]
     secret_type: ManagedSecretType,
     #[serde(rename = "created")]
     created_at: DateTime<Utc>,
     #[serde(rename = "updated")]
     updated_at: DateTime<Utc>,
+}
+
+/// Serializes known types by their GraphQL name, and [`ManagedSecretType::Unknown`] as `UNKNOWN`,
+/// which cynic's own serializer rejects.
+fn serialize_secret_type<S: Serializer>(
+    secret_type: &ManagedSecretType,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match secret_type {
+        ManagedSecretType::Unknown => serializer.serialize_str("UNKNOWN"),
+        known => known.serialize(serializer),
+    }
 }
 
 impl TableFormat for SecretInfo {
@@ -123,6 +137,14 @@ enum SecretInput {
         password: Option<String>,
         password_file: Option<std::path::PathBuf>,
     },
+    /// Multi-field integration app credential with dedicated CLI flags.
+    IntegrationApp {
+        integration: IntegrationAppType,
+        client_secret: Option<String>,
+        client_secret_file: Option<PathBuf>,
+        webhook_secret: Option<String>,
+        webhook_secret_file: Option<PathBuf>,
+    },
 }
 
 impl SecretInput {
@@ -165,6 +187,19 @@ impl SecretInput {
                 password,
                 password_file,
             } => read_docker_registry_secret_value(host, username, password, password_file),
+            SecretInput::IntegrationApp {
+                integration,
+                client_secret,
+                client_secret_file,
+                webhook_secret,
+                webhook_secret_file,
+            } => read_integration_app_secret_value(
+                integration,
+                client_secret,
+                client_secret_file,
+                webhook_secret,
+                webhook_secret_file,
+            ),
         }
     }
 }
@@ -226,6 +261,20 @@ fn create_secret(ctx: &mut AppContext, args: CreateSecretArgs) -> Result<()> {
             a.common.description,
             a.common.scope,
         ),
+        Some(CreateProvider::Linear(linear)) => match linear.method {
+            LinearMethod::App(a) => (
+                a.common.name,
+                SecretInput::IntegrationApp {
+                    integration: IntegrationAppType::Linear,
+                    client_secret: a.client_secret,
+                    client_secret_file: a.client_secret_file,
+                    webhook_secret: a.webhook_secret,
+                    webhook_secret_file: a.webhook_secret_file,
+                },
+                a.common.description,
+                a.common.scope,
+            ),
+        },
         None => {
             let name = args.name.ok_or_else(|| {
                 anyhow::anyhow!("Secret name is required. Usage: oz secret create <NAME>")
@@ -689,6 +738,15 @@ fn make_secret_value_from_gql_type(
                 "AWS ECR credential secrets cannot be updated via `--value`; re-create the secret instead"
             ))
         }
+        ManagedSecretType::IntegrationAppCredential => {
+            // `--value` reads one value, and these secrets hold two.
+            Err(anyhow::anyhow!(
+                "Integration app credential secrets cannot be updated via `--value`; re-create the secret instead"
+            ))
+        }
+        ManagedSecretType::Unknown => Err(anyhow::anyhow!(
+            "This secret's type isn't recognized by this version of the CLI, so its value can't be updated. Update Warp to manage this secret."
+        )),
     }
 }
 
@@ -1005,6 +1063,78 @@ fn read_docker_registry_secret_value(
     )))
 }
 
+/// Read an integration app credential secret from dedicated CLI flags, files, or interactive
+/// prompts.
+fn read_integration_app_secret_value(
+    integration: IntegrationAppType,
+    client_secret: Option<String>,
+    client_secret_file: Option<PathBuf>,
+    webhook_secret: Option<String>,
+    webhook_secret_file: Option<PathBuf>,
+) -> Result<Option<ManagedSecretValue>> {
+    // Check once and reuse: querying terminal status is a syscall.
+    let is_terminal = io::stdin().is_terminal();
+
+    let Some(client_secret) = read_integration_app_secret_field(
+        client_secret,
+        client_secret_file,
+        "Client secret:",
+        is_terminal,
+    )?
+    else {
+        return Ok(None);
+    };
+    let Some(webhook_secret) = read_integration_app_secret_field(
+        webhook_secret,
+        webhook_secret_file,
+        "Webhook secret:",
+        is_terminal,
+    )?
+    else {
+        return Ok(None);
+    };
+
+    Ok(Some(ManagedSecretValue::integration_app_credential(
+        integration.as_str(),
+        client_secret,
+        webhook_secret,
+    )))
+}
+
+/// Read one secret field of an integration app credential from its flag, its file, or a
+/// `prompt`, in that order. Returns `Ok(None)` when the file is empty or the prompt is cancelled.
+fn read_integration_app_secret_field(
+    value: Option<String>,
+    file: Option<PathBuf>,
+    prompt: &str,
+    is_terminal: bool,
+) -> Result<Option<String>> {
+    if let Some(value) = value.filter(|v| !v.is_empty()) {
+        return Ok(Some(value));
+    }
+    if let Some(file) = file {
+        let value = fs::read_to_string(&file)
+            .with_context(|| format!("Failed to read secret from: {}", file.display()))?;
+        let value = value.trim_end_matches(['\n', '\r']);
+        return Ok((!value.is_empty()).then(|| value.to_owned()));
+    }
+    if !is_terminal {
+        anyhow::bail!(
+            "Integration app credentials require one of --client-secret or --client-secret-file, and one of --webhook-secret or --webhook-secret-file, in non-interactive mode"
+        );
+    }
+    match Password::new(prompt)
+        .with_display_toggle_enabled()
+        .without_confirmation()
+        .prompt()
+    {
+        Ok(value) if !value.is_empty() => Ok(Some(value)),
+        Ok(_) => Ok(None),
+        Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
 /// Finds the type of an existing secret by name and owner scope.
 fn find_secret_type(
     secrets: &[ManagedSecret],
@@ -1036,6 +1166,8 @@ fn format_secret_type(type_: &ManagedSecretType) -> String {
         ManagedSecretType::LlmProviderApiKey => "LLM provider API key".to_string(),
         ManagedSecretType::DockerRegistry => "Container Registry Credential".to_string(),
         ManagedSecretType::AwsEcrCredential => "AWS ECR Credential".to_string(),
+        ManagedSecretType::IntegrationAppCredential => "Integration App Credential".to_string(),
+        ManagedSecretType::Unknown => "Unknown".to_string(),
     }
 }
 

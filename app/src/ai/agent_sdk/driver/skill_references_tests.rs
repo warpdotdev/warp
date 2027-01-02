@@ -1,14 +1,19 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ai::skills::SkillReference;
+use cloud_object_models::CodeForge;
+use futures::FutureExt;
 use serde_json::json;
 use tempfile::TempDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
-use warpui::App;
+use warp_multi_agent_api as api;
+use warpui::{App, SingletonEntity};
 
 use super::super::AgentDriverOptions;
 use super::super::environment_checkout_protocol::{CheckoutFailureKind, CheckoutOutcome};
 use super::*;
+use crate::ai::skills::SkillManager;
 use crate::workspace::view::tests::initialize_app;
 
 const AGENT_SKILLS: &str = "agents/triage/skills";
@@ -20,6 +25,10 @@ enum Source {
     /// Succeeds with a skill in each folder, named after the folder; a trailing `!` writes an
     /// invalid `SKILL.md` instead.
     Skills(&'static [&'static str]),
+    Shared(
+        &'static [&'static str],
+        &'static [(&'static str, &'static str)],
+    ),
     /// Like `Skills`, but the helper reports no outcome, as when it was interrupted; `true`
     /// leaves HEAD detached.
     Unreported(&'static [&'static str], bool),
@@ -29,6 +38,7 @@ enum Source {
 struct Fixture {
     _temp: TempDir,
     root: PathBuf,
+    imports: Vec<ImportedSkillReference>,
 }
 
 impl Fixture {
@@ -37,6 +47,7 @@ impl Fixture {
         let fixture = Self {
             root: temp.path().canonicalize().unwrap(),
             _temp: temp,
+            imports: Vec::new(),
         };
         fs::write(fixture.root.join(FACTORY_FILE), "").unwrap();
         for (path, contents) in files {
@@ -52,73 +63,114 @@ impl Fixture {
         let resolved_dirs = resolve_skills_dirs(&self.root, configured_dirs.clone());
         SkillReferenceDiscovery {
             root: self.root.join("out"),
-            levels: discover(&resolved_dirs, &resolved_dirs, forge),
+            workspace_root: self.root.clone(),
+            factory_forge: forge,
+            levels: discover(&resolved_dirs, &resolved_dirs, forge, self.imports.clone()),
             configured_dirs,
             resolved_dirs,
         }
     }
 
     /// Resolves the reference files, standing in for the checkout helper with `sources`. A source
-    /// without an entry produces no outcome; successful checkouts are git repositories whose HEAD
-    /// the helper doesn't report.
+    /// without an entry produces no outcome. Only public checkouts report their HEAD.
     fn resolve(
         &self,
         forge: Option<RepositoryForge>,
         sources: &[(&str, Source)],
     ) -> (Vec<PathBuf>, SkillSourcesReport) {
-        let discovery = self.discovery(forge);
-        let (batch, planned) = plan_checkouts(&discovery.levels, &discovery.root.join("sources"));
-        let outcomes = batch
-            .repositories
-            .iter()
-            .enumerate()
-            .filter_map(|(index, request)| {
-                let (_, source) = sources
-                    .iter()
-                    .find(|(name, _)| *name == request.source.repo_name)?;
-                let failure = match source {
-                    Source::Skills(folders) | Source::Unreported(folders, _) => {
-                        let checkout = batch.working_dir.join(&request.checkout_name);
-                        for folder in *folders {
-                            write_skill(&checkout.join(folder));
-                        }
-                        let repository = git2::Repository::init(&checkout).unwrap();
-                        let signature =
-                            git2::Signature::now("Fixture", "fixture@example.com").unwrap();
-                        let tree = repository.index().unwrap().write_tree().unwrap();
-                        let tree = repository.find_tree(tree).unwrap();
-                        let commit = repository
-                            .commit(Some("HEAD"), &signature, &signature, "init", &tree, &[])
-                            .unwrap();
-                        if let Source::Unreported(_, detached) = source {
-                            if *detached {
-                                repository.set_head_detached(commit).unwrap();
-                            }
-                            return None;
-                        }
-                        None
-                    }
-                    Source::Fails(kind) => Some(*kind),
-                };
-                Some(CheckoutOutcome {
-                    request_index: index,
-                    failure,
-                    diagnostics: String::new(),
-                    duration_ms: 0,
-                    resolved_head: None,
-                })
-            });
-        let report = CheckoutReport {
-            requests: Vec::new(),
-            outcomes: outcomes.collect(),
-            identity_diagnostics: None,
-        };
-        materialize(&discovery, &checkouts(planned, &batch, Some(&report)))
+        let (dirs, report, _) = self.resolve_with_sources(forge, sources);
+        (dirs, report)
+    }
+
+    fn resolve_with_sources(
+        &self,
+        forge: Option<RepositoryForge>,
+        sources: &[(&str, Source)],
+    ) -> (
+        Vec<PathBuf>,
+        SkillSourcesReport,
+        HashMap<PathBuf, ReferencedSkillSource>,
+    ) {
+        let mut discovery = self.discovery(forge);
+        let resolved = discovery
+            .checkout_sources(&[], |batch| {
+                std::future::ready(Some(fake_checkout(&batch, sources)))
+            })
+            .now_or_never()
+            .unwrap();
+        materialize(&discovery, &resolved)
     }
 
     fn generated(&self, index: usize) -> PathBuf {
         self.root.join("out/skills").join(index.to_string())
     }
+}
+
+fn fake_checkout(batch: &CheckoutBatch, sources: &[(&str, Source)]) -> CheckoutReport {
+    let outcomes = batch
+        .repositories
+        .iter()
+        .enumerate()
+        .filter_map(|(index, request)| {
+            let (_, source) = sources
+                .iter()
+                .find(|(name, _)| *name == request.source.repo_name)?;
+            let mut resolved_head = None;
+            let failure = match source {
+                Source::Skills(folders)
+                | Source::Unreported(folders, _)
+                | Source::Shared(folders, _) => {
+                    let checkout = batch.working_dir.join(&request.checkout_name);
+                    if let Source::Shared(_, files) = source {
+                        for (path, contents) in *files {
+                            let path = checkout.join(path);
+                            fs::create_dir_all(path.parent().unwrap()).unwrap();
+                            fs::write(path, contents).unwrap();
+                        }
+                    }
+                    for folder in *folders {
+                        write_skill(&checkout.join(folder));
+                    }
+                    let detached =
+                        request.anonymous_public || matches!(source, Source::Unreported(_, true));
+                    let sha = init_checkout(&checkout, detached);
+                    if matches!(source, Source::Unreported(..)) {
+                        return None;
+                    }
+                    resolved_head = request.anonymous_public.then_some(sha);
+                    None
+                }
+                Source::Fails(kind) => Some(*kind),
+            };
+            Some(CheckoutOutcome {
+                request_index: index,
+                failure,
+                diagnostics: String::new(),
+                duration_ms: 0,
+                resolved_head,
+            })
+        });
+    CheckoutReport {
+        requests: Vec::new(),
+        outcomes: outcomes.collect(),
+        identity_diagnostics: None,
+    }
+}
+
+fn init_checkout(checkout: &Path, detached: bool) -> String {
+    let repo = git2::Repository::init(checkout).unwrap();
+    let signature =
+        git2::Signature::new("Fixture", "fixture@example.com", &git2::Time::new(0, 0)).unwrap();
+    let tree = repo
+        .find_tree(repo.index().unwrap().write_tree().unwrap())
+        .unwrap();
+    let commit = repo
+        .commit(Some("HEAD"), &signature, &signature, "init", &tree, &[])
+        .unwrap();
+    if detached {
+        repo.set_head_detached(commit).unwrap();
+    }
+    commit.to_string()
 }
 
 fn write_skill(folder: &Path) {
@@ -180,7 +232,7 @@ fn skill_sources_use_the_assigned_factory_forge() {
         let discovery = AgentDriver::discover_skill_references(&foreground)
             .await
             .unwrap();
-        let (batch, _) = plan_checkouts(&discovery.levels, &fixture.root.join("sources"));
+        let (batch, _) = discovery.plan_sources(&[], &HashMap::new());
 
         let [request] = batch.repositories.as_slice() else {
             panic!("expected one skill source checkout: {batch:?}");
@@ -189,6 +241,147 @@ fn skill_sources_use_the_assigned_factory_forge() {
         assert_eq!(request.source.repo_owner, "acme");
         assert_eq!(request.source.repo_name, "shared");
     });
+}
+
+#[test]
+fn skill_catalog_keeps_reference_provenance_after_another_run_loads_skills() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        let fixture = Fixture::new(&[(
+            "skills/shared.yaml",
+            "source: acme/shared\ninclude: [shared/skills/slack, shared/skills/linear]\n",
+        )]);
+        let local_path = fixture.root.join(AGENT_SKILLS).join("linear");
+        let (dirs, _, sources) = fixture.resolve_with_sources(
+            GITHUB,
+            &[(
+                "shared",
+                Source::Skills(&["shared/skills/slack", "shared/skills/linear"]),
+            )],
+        );
+        write_skill(&local_path);
+        let runtime_path = fixture.generated(1).join("slack/SKILL.md");
+        let checkout = fs::canonicalize(runtime_path.parent().unwrap()).unwrap();
+        let sha = git2::Repository::discover(checkout)
+            .unwrap()
+            .head()
+            .unwrap()
+            .peel_to_commit()
+            .unwrap()
+            .id()
+            .to_string();
+
+        let options = AgentDriverOptions {
+            working_dir: fixture.root.clone(),
+            snapshot_disabled: Some(true),
+            ..Default::default()
+        };
+        let driver = app.update(|ctx| AgentDriver::create(options, ctx).unwrap());
+        let foreground = driver.update(&mut app, |driver, ctx| {
+            driver.skill_dirs = dirs;
+            driver.skill_dirs_first_name_wins = true;
+            driver.referenced_skill_sources = sources;
+            ctx.spawner()
+        });
+        super::super::agent_setup::load_skills_dirs(&foreground).await;
+
+        let second_fixture = Fixture::new(&[]);
+        write_skill(&second_fixture.root.join(FACTORY_SKILLS).join("deploy"));
+        let terminal_driver = driver.read(&app, |driver, _| driver.terminal_driver.clone());
+        let second_driver = app.add_model(|ctx| {
+            let mut driver =
+                AgentDriver::new_for_test(second_fixture.root.clone(), terminal_driver, ctx);
+            driver.skill_dirs = vec![FACTORY_SKILLS.into()];
+            driver
+        });
+        let second_foreground = second_driver.update(&mut app, |_, ctx| ctx.spawner());
+        super::super::agent_setup::load_skills_dirs(&second_foreground).await;
+
+        let skills = SkillManager::handle(&app).read(&app, |manager, ctx| {
+            manager
+                .get_skills_for_working_directory(None, ctx)
+                .into_iter()
+                .filter(|skill| {
+                    matches!(&skill.reference, SkillReference::Path(path)
+                    if path.to_local_path().is_some_and(|path| {
+                        path.starts_with(&fixture.root) || path.starts_with(&second_fixture.root)
+                    }))
+                })
+                .map(api::SkillDescriptor::from)
+                .collect::<Vec<_>>()
+        });
+        let advertised = |name: &str| {
+            let matches = skills
+                .iter()
+                .filter(|skill| skill.name == name)
+                .collect::<Vec<_>>();
+            let [skill] = matches.as_slice() else {
+                panic!("expected exactly one {name} skill: {matches:?}");
+            };
+            *skill
+        };
+        let slack = advertised("slack");
+        assert_eq!(
+            slack.skill_reference,
+            Some(api::skill_descriptor::SkillReference::Path(
+                runtime_path.to_string_lossy().into_owned()
+            ))
+        );
+        assert_eq!(
+            slack.referenced_source,
+            Some(api::ReferencedSkillSource {
+                code_forge: "GITHUB".into(),
+                owner: "acme".into(),
+                repo: "shared".into(),
+                path: "shared/skills/slack/SKILL.md".into(),
+                resolved_sha: sha,
+            })
+        );
+        let linear = advertised("linear");
+        assert_eq!(
+            linear.skill_reference,
+            Some(api::skill_descriptor::SkillReference::Path(
+                local_path.join(SKILL_FILE).to_string_lossy().into_owned()
+            ))
+        );
+        assert!(linear.referenced_source.is_none());
+        assert!(advertised("deploy").referenced_source.is_none());
+    });
+}
+
+#[test]
+fn workspace_reuse_requires_a_matching_forge_and_repository_owner() {
+    let fixture = Fixture::new(&[
+        (
+            "skills/a.yaml",
+            "source: github.com:acme/shared\ninclude: [deploy]\n",
+        ),
+        (
+            "skills/b.yaml",
+            "source: github.com:other/shared\ninclude: [deploy]\n",
+        ),
+        (
+            "skills/c.yaml",
+            "source: gitlab.com:acme/shared\ninclude: [deploy]\n",
+        ),
+    ]);
+    let discovery = fixture.discovery(GITHUB);
+    let workspace = [SourceRepo::new(
+        CodeForge::GitHub,
+        "Acme".into(),
+        "Shared".into(),
+    )];
+
+    let (batch, _) = discovery.plan_sources(&workspace, &HashMap::new());
+
+    assert_eq!(
+        batch
+            .repositories
+            .into_iter()
+            .map(|request| request.reuse_objects_from)
+            .collect::<Vec<_>>(),
+        [Some(fixture.root.join("Shared")), None, None]
+    );
 }
 
 #[test]
@@ -279,14 +472,14 @@ fn only_factory_definition_levels_hold_reference_files() {
     ]
     .map(|dir| fixture.root.join(dir));
     // `configured/skills` is a configured-skill folder, not one of the definition's.
-    let levels = discover(&skill_dirs, &skill_dirs[..4], GITHUB);
+    let levels = discover(&skill_dirs, &skill_dirs[..4], GITHUB, Vec::new());
     let found = levels
         .iter()
         .map(|level| {
             (
                 level.index,
                 level.agent.as_deref(),
-                level.files[0].0.as_str(),
+                level.files[0].reference_file.as_str(),
             )
         })
         .collect::<Vec<_>>();
@@ -299,7 +492,7 @@ fn only_factory_definition_levels_hold_reference_files() {
         ]
     );
     fs::remove_file(fixture.root.join(FACTORY_FILE)).unwrap();
-    assert!(discover(&skill_dirs[..1], &skill_dirs[..1], GITHUB).is_empty());
+    assert!(discover(&skill_dirs[..1], &skill_dirs[..1], GITHUB, Vec::new()).is_empty());
 }
 
 #[test]
@@ -317,15 +510,17 @@ fn worker_references_load_at_agent_level_with_definition_relative_labels() {
     );
     let discovery = SkillReferenceDiscovery {
         root: fixture.root.join("out"),
-        levels: discover(&resolved_dirs, &resolved_dirs, GITHUB),
+        workspace_root: fixture.root.clone(),
+        factory_forge: GITHUB,
+        levels: discover(&resolved_dirs, &resolved_dirs, GITHUB, Vec::new()),
         configured_dirs,
         resolved_dirs,
     };
     let checkout = fixture.root.join("source");
     write_skill(&checkout.join(".agents/skills/shared"));
-    let source = &discovery.levels[0].files[0].1.as_ref().unwrap().source;
-    let checkouts = HashMap::from([(identity(source), Ok((checkout, None)))]);
-    let (skill_dirs, report) = materialize(&discovery, &checkouts);
+    let source = &discovery.levels[0].files[0].parsed.as_ref().unwrap().source;
+    let checkouts = HashMap::from([(identity(source, false), Ok((checkout, None)))]);
+    let (skill_dirs, report, _) = materialize(&discovery, &checkouts);
     let [file] = report.references.as_slice() else {
         panic!("{report:?}");
     };
@@ -539,6 +734,7 @@ fn sample_report() -> SkillSourcesReport {
                     owner: "acme".to_owned(),
                     repo: "shared-skills".to_owned(),
                     requested_ref: Some("v1.4.0".to_owned()),
+                    pinned_sha: None,
                     resolved_sha: Some(SHA.to_owned()),
                 }),
                 loaded: vec![LoadedSkill {
@@ -681,7 +877,7 @@ fn checkouts_stop_at_the_helper_batch_limit() {
         .map(|(path, contents)| (path.as_str(), contents.as_str()))
         .collect::<Vec<_>>();
     let discovery = Fixture::new(&files).discovery(GITHUB);
-    let (batch, planned) = plan_checkouts(&discovery.levels, &discovery.root.join("sources"));
+    let (batch, planned) = discovery.plan_sources(&[], &HashMap::new());
     assert_eq!(batch.repositories.len(), MAX_CHECKOUT_REQUESTS);
     assert!(batch.validate().is_ok());
     let last = (
@@ -689,6 +885,7 @@ fn checkouts_stop_at_the_helper_batch_limit() {
         "acme".to_owned(),
         format!("repo-{MAX_CHECKOUT_REQUESTS}"),
         None,
+        false,
     );
     assert_eq!(planned[&last], Err(UnresolvedReason::CloneFailed));
 }
@@ -706,7 +903,7 @@ fn sources_are_checked_out_once_per_identity_and_ref() {
         ("skills/e.yaml", &file("platform/backend/skills")),
     ]);
     let discovery = fixture.discovery(GITHUB);
-    let (batch, planned) = plan_checkouts(&discovery.levels, &discovery.root.join("sources"));
+    let (batch, planned) = discovery.plan_sources(&[], &HashMap::new());
     let requests = batch
         .repositories
         .iter()
@@ -739,6 +936,634 @@ fn sources_are_checked_out_once_per_identity_and_ref() {
         "platform/backend".to_owned(),
         "skills".to_owned(),
         None,
+        false,
     );
     assert_eq!(planned[&nested], Err(UnresolvedReason::CloneFailed));
+}
+
+const APPLIED_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// An import's references as the server sends them; each entry is `(value, glob, label)`.
+fn imported(
+    import_file: &str,
+    repo: &str,
+    include: &[(&str, bool, &str)],
+    exclude: &[(&str, bool)],
+) -> ImportedSkillReference {
+    ImportedSkillReference {
+        import_file: import_file.to_owned(),
+        anonymous_public: false,
+        reference: Ok(SkillReferenceFile {
+            source: SkillSource {
+                code_forge: GITHUB,
+                owner: "acme".to_owned(),
+                repo: repo.to_owned(),
+                reference: SkillSourceRef::sha(APPLIED_COMMIT),
+            },
+            include: include
+                .iter()
+                .map(|(value, glob, _)| SkillReferenceEntry::from_path(value, *glob).unwrap())
+                .collect(),
+            exclude: exclude
+                .iter()
+                .map(|(value, glob)| SkillReferenceEntry::from_path(value, *glob).unwrap())
+                .collect(),
+        }),
+        requested_ref: Some("main".to_owned()),
+        labels: include
+            .iter()
+            .map(|(_, _, label)| (*label).to_owned())
+            .collect(),
+    }
+}
+
+#[test]
+fn a_shared_yaml_uses_the_same_loader_as_a_direct_reference() {
+    const YAML: &str =
+        "source: acme/tools@develop\ninclude: [review, 'qa-*', scripts/deploy]\nexclude: [qa-old]";
+    let sources = [
+        (
+            "library",
+            Source::Shared(&[], &[("shared/skills/check.yaml", YAML)]),
+        ),
+        (
+            "tools",
+            Source::Skills(&[
+                ".agents/skills/review",
+                ".agents/skills/qa-one",
+                ".agents/skills/qa-old",
+                "scripts/deploy",
+            ]),
+        ),
+    ];
+    let direct = Fixture::new(&[("skills/check.yaml", YAML)]);
+    let mut shared = Fixture::new(&[]);
+    shared.imports = vec![imported(
+        "imports/lib.yaml",
+        "library",
+        &[
+            ("shared/skills/check", false, "check"),
+            ("shared/skills/*.yaml", true, "skills/*.yaml"),
+        ],
+        &[],
+    )];
+
+    let (_, expected) = direct.resolve(GITHUB, &sources);
+    let (_, actual) = shared.resolve(GITHUB, &sources);
+
+    assert_eq!(actual.warning_count(), 0);
+    assert_eq!(actual.references.len(), 1);
+    let target = &actual.references[0];
+    assert_eq!(target.loaded, expected.references[0].loaded);
+    assert_eq!(target.loaded.len(), 3);
+    assert_eq!(
+        target.reference_file,
+        "imports/lib.yaml -> shared/skills/check.yaml"
+    );
+    let source = target.source.as_ref().unwrap();
+    assert_eq!(source.requested_ref.as_deref(), Some("develop"));
+    assert_eq!(source.pinned_sha, None);
+}
+
+#[test]
+fn a_mixed_import_applies_excludes_before_loading_shared_references() {
+    let mut fixture = Fixture::new(&[]);
+    fixture.imports = vec![imported(
+        "imports/lib.yaml",
+        "library",
+        &[("skills/*", true, "*")],
+        &[("skills/*.yaml", true), ("skills/other", false)],
+    )];
+    let (_, report) = fixture.resolve(
+        GITHUB,
+        &[
+            (
+                "library",
+                Source::Shared(
+                    &["skills/local"],
+                    &[
+                        ("skills/review.yml", "source: acme/tools\ninclude: [review]"),
+                        ("skills/invalid.yaml", "not: [yaml"),
+                        ("skills/other.yml", "source: acme/private\ninclude: [skip]"),
+                        ("skills/local/resource.yaml", "not: [yaml"),
+                    ],
+                ),
+            ),
+            (
+                "tools",
+                Source::Shared(
+                    &[".agents/skills/review"],
+                    &[("skills/nested.yaml", "not: [yaml")],
+                ),
+            ),
+        ],
+    );
+
+    assert_eq!(report.warning_count(), 0);
+    assert_eq!(report.references.len(), 2);
+    assert_eq!(loaded(&report.references[0]), ["skills/local"]);
+    assert_eq!(
+        report.references[0]
+            .source
+            .as_ref()
+            .unwrap()
+            .pinned_sha
+            .as_deref(),
+        Some(APPLIED_COMMIT)
+    );
+    assert_eq!(loaded(&report.references[1]), [".agents/skills/review"]);
+    assert_eq!(
+        report.references[1].source.as_ref().unwrap().requested_ref,
+        None
+    );
+}
+
+#[test]
+fn shared_reference_errors_do_not_prevent_other_skills_from_loading() {
+    let mut fixture = Fixture::new(&[]);
+    fixture.imports = vec![imported(
+        "imports/lib.yaml",
+        "library",
+        &[
+            ("skills/broken.yaml", false, "./skills/broken.yaml"),
+            ("skills/unavailable", false, "unavailable"),
+            ("skills/good", false, "good"),
+        ],
+        &[],
+    )];
+    let (_, report) = fixture.resolve(
+        GITHUB,
+        &[
+            (
+                "library",
+                Source::Shared(
+                    &["skills/good"],
+                    &[
+                        ("skills/broken.yaml", "not: [yaml"),
+                        (
+                            "skills/unavailable.yml",
+                            "source: acme/tools@missing\ninclude: [deploy]",
+                        ),
+                    ],
+                ),
+            ),
+            ("tools", Source::Fails(CheckoutFailureKind::Checkout)),
+        ],
+    );
+    assert_eq!(loaded(&report.references[0]), ["skills/good"]);
+    assert_eq!(
+        unresolved(&report.references[1]),
+        [("", UnresolvedReason::InvalidReferenceFile)]
+    );
+    assert_eq!(
+        unresolved(&report.references[2]),
+        [("deploy", UnresolvedReason::RefNotFound)]
+    );
+}
+
+#[test]
+fn ambiguous_shared_names_do_not_load_an_external_target() {
+    let mut fixture = Fixture::new(&[]);
+    fixture.imports = vec![imported(
+        "imports/lib.yaml",
+        "library",
+        &[("skills/*", true, "*")],
+        &[],
+    )];
+    const YAML: &str = "source: acme/tools\ninclude: [deploy]";
+    let (_, report) = fixture.resolve(
+        GITHUB,
+        &[
+            (
+                "library",
+                Source::Shared(
+                    &["skills/local"],
+                    &[
+                        ("skills/local.yaml", YAML),
+                        ("skills/duplicate.yaml", YAML),
+                        ("skills/duplicate.yml", YAML),
+                    ],
+                ),
+            ),
+            ("tools", Source::Skills(&[".agents/skills/deploy"])),
+        ],
+    );
+    assert_eq!(loaded(&report.references[0]), ["skills/local"]);
+    assert_eq!(report.warning_count(), 3);
+    assert!(report.references[1..].iter().all(|r| r.source.is_none()));
+}
+
+#[test]
+fn shared_targets_reuse_direct_checkouts_but_not_different_revisions() {
+    let mut fixture = Fixture::new(&[(
+        "skills/tools.yml",
+        "source: acme/tools@main\ninclude: [original]",
+    )]);
+    fixture.imports = vec![imported(
+        "imports/lib.yaml",
+        "library",
+        &[("team[[]1[]]/skills/*", true, "*")],
+        &[],
+    )];
+    let sources = [
+        (
+            "tools",
+            Source::Skills(&[".agents/skills/original", ".agents/skills/check"]),
+        ),
+        (
+            "library",
+            Source::Shared(
+                &[],
+                &[
+                    (
+                        "team[1]/skills/a.yaml",
+                        "source: acme/tools@main\ninclude: [original, check]",
+                    ),
+                    (
+                        "team[1]/skills/b.yaml",
+                        "source: acme/tools@0123456789abcdef0123456789abcdef01234567\ninclude: [extra]",
+                    ),
+                    (
+                        "team[1]/skills/c.yaml",
+                        "source: acme/tools@main\ninclude: [check]",
+                    ),
+                ],
+            ),
+        ),
+    ];
+    let mut discovery = fixture.discovery(GITHUB);
+    let (batch, planned) = discovery.plan_sources(&[], &HashMap::new());
+    let mut resolved = checkouts(planned, &batch, Some(&fake_checkout(&batch, &sources)));
+    assert!(discovery.expand_imports(&resolved));
+    let (targets, planned) = discovery.plan_sources(&[], &resolved);
+    assert_eq!(targets.repositories.len(), 1);
+    assert_eq!(
+        targets.repositories[0].head,
+        Some(RepositoryHeadRef::CommitSha(SHA.into()))
+    );
+    let result = fake_checkout(
+        &targets,
+        &[("tools", Source::Skills(&[".agents/skills/extra"]))],
+    );
+    resolved.extend(checkouts(planned, &targets, Some(&result)));
+    let (_, report, _) = materialize(&discovery, &resolved);
+    assert_eq!(loaded(&report.references[0]), [".agents/skills/original"]);
+    assert_eq!(loaded(&report.references[1]), [".agents/skills/check"]);
+    assert_eq!(loaded(&report.references[2]), [".agents/skills/extra"]);
+    assert_eq!(
+        unresolved(&report.references[3]),
+        [("check", UnresolvedReason::Collision)]
+    );
+}
+
+fn public_import(path: &str, sha: &str) -> ImportedSkillReference {
+    let mut reference = imported(
+        "imports/warp.yaml",
+        "factory-components",
+        &[(path, false, path)],
+        &[],
+    );
+    reference.anonymous_public = true;
+    let source = &mut reference.reference.as_mut().unwrap().source;
+    source.owner = "warpdotdev".into();
+    source.reference = SkillSourceRef::sha(sha);
+    reference
+}
+
+#[test]
+fn hosted_imports_stay_isolated_and_rank_last_even_at_the_same_commit() {
+    let mut fixture = Fixture::new(&[]);
+    let sha = init_checkout(&fixture.root.join("origin"), false);
+    write_skill(&fixture.root.join("skills/local"));
+    let mut customer = public_import("skills/check", &sha);
+    customer.import_file = "imports/lib.yaml".into();
+    customer.anonymous_public = false;
+    fixture.imports = vec![
+        public_import("skills/local", &sha),
+        public_import("skills/review", &sha),
+        customer,
+    ];
+    let repo = SourceRepo::new(
+        CodeForge::GitHub,
+        "warpdotdev".into(),
+        "factory-components".into(),
+    );
+    let (batch, _) = fixture
+        .discovery(GITHUB)
+        .plan_sources(&[repo], &HashMap::new());
+    let [configured, public] = batch.repositories.as_slice() else {
+        panic!("{batch:?}")
+    };
+    assert!(!configured.anonymous_public && configured.reuse_objects_from.is_some());
+    assert!(public.anonymous_public && public.reuse_objects_from.is_none());
+    assert_eq!(public.expected_sha.as_ref(), Some(&sha));
+    batch.validate().unwrap();
+
+    let components = Source::Shared(
+        &["skills/local", "skills/review"],
+        &[
+            (
+                "skills/check.yaml",
+                "source: acme/tools@develop\ninclude: [review]",
+            ),
+            (
+                "skills/review.yaml",
+                "source: acme/unexpected\ninclude: [extra]",
+            ),
+        ],
+    );
+    let (_, report) = fixture.resolve(
+        GITHUB,
+        &[
+            ("factory-components", components),
+            ("tools", Source::Skills(&[".agents/skills/review"])),
+        ],
+    );
+
+    assert_eq!(report.warning_count(), 0);
+    let [customer, local, review] = report.references.as_slice() else {
+        panic!("{report:?}")
+    };
+    assert_eq!(loaded(customer), [".agents/skills/review"]);
+    assert!(local.loaded.is_empty() && review.loaded.is_empty());
+}
+
+#[test]
+fn public_skills_load_only_the_verified_folder_without_a_definition_checkout() {
+    let fixture = Fixture::new(&[]);
+    let sha = init_checkout(&fixture.root.join("origin"), false);
+    let discovery = SkillReferenceDiscovery {
+        root: fixture.root.join("out"),
+        workspace_root: fixture.root.clone(),
+        factory_forge: None,
+        configured_dirs: vec![],
+        resolved_dirs: vec![],
+        levels: discover(&[], &[], None, vec![public_import("skills/review", &sha)]),
+    };
+    let (batch, planned) = discovery.plan_sources(&[], &HashMap::new());
+    let mut report = fake_checkout(
+        &batch,
+        &[(
+            "factory-components",
+            Source::Skills(&["skills/review", "skills/other"]),
+        )],
+    );
+    let (dirs, result, sources) = materialize(
+        &discovery,
+        &checkouts(planned.clone(), &batch, Some(&report)),
+    );
+    assert_eq!(dirs, [fixture.generated(0)]);
+    let reference = &result.references[0];
+    assert_eq!(reference.reference_file, "imports/warp.yaml");
+    assert_eq!(
+        reference.source.as_ref().unwrap().pinned_sha.as_ref(),
+        Some(&sha)
+    );
+    assert_eq!(loaded(reference), ["skills/review"]);
+    assert_eq!(sources[&dirs[0].join("review/SKILL.md")].resolved_sha, sha);
+    assert!(!dirs[0].join("other").exists());
+
+    report.outcomes[0].resolved_head = Some(APPLIED_COMMIT.to_owned());
+    for outcome in [Some(&report), None] {
+        let resolved = checkouts(planned.clone(), &batch, outcome);
+        assert!(resolved.values().all(Result::is_err));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_yaml_cannot_follow_a_symlink_outside_the_checkout() {
+    let mut fixture = Fixture::new(&[("outside.yaml", "source: acme/tools\ninclude: [review]")]);
+    fixture.imports = vec![imported(
+        "imports/lib.yaml",
+        "library",
+        &[("skills/review", false, "review")],
+        &[],
+    )];
+    let dir = fixture.root.join("out/sources/0-library/skills");
+    fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(fixture.root.join("outside.yaml"), dir.join("review.yaml")).unwrap();
+    let (_, report) = fixture.resolve(GITHUB, &[("library", Source::Skills(&[]))]);
+    assert_eq!(report.references.len(), 1);
+    assert_eq!(
+        unresolved(&report.references[0]),
+        [("review", UnresolvedReason::NoMatch)]
+    );
+}
+
+#[test]
+fn shared_targets_share_the_initial_checkout_limit() {
+    let mut fixture = Fixture::new(&[]);
+    fixture.imports = vec![imported(
+        "imports/lib.yaml",
+        "library",
+        &[("skills/review", false, "review")],
+        &[],
+    )];
+    let mut discovery = fixture.discovery(GITHUB);
+    let (batch, planned) = discovery.plan_sources(&[], &HashMap::new());
+    let result = fake_checkout(
+        &batch,
+        &[(
+            "library",
+            Source::Shared(
+                &[],
+                &[(
+                    "skills/review.yaml",
+                    "source: acme/tools\ninclude: [review]",
+                )],
+            ),
+        )],
+    );
+    let mut resolved = checkouts(planned, &batch, Some(&result));
+    resolved.extend((1..MAX_CHECKOUT_REQUESTS).map(|i| {
+        (
+            (GITHUB, "acme".into(), format!("repo-{i}"), None, false),
+            Err(UnresolvedReason::CloneFailed),
+        )
+    }));
+    assert!(discovery.expand_imports(&resolved));
+    let (targets, planned) = discovery.plan_sources(&[], &resolved);
+    assert!(targets.repositories.is_empty());
+    assert_eq!(
+        planned[&(GITHUB, "acme".into(), "tools".into(), None, false)],
+        Err(UnresolvedReason::CloneFailed)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn public_skill_cannot_link_to_a_sibling_component() {
+    let fixture = Fixture::new(&[]);
+    write_skill(&fixture.root.join("skills/other"));
+    std::os::unix::fs::symlink("other", fixture.root.join("skills/alias")).unwrap();
+    assert!(public_skill_at(&fixture.root, "skills/alias").is_err());
+    write_skill(&fixture.root.join("skills/review"));
+    std::os::unix::fs::symlink("../other", fixture.root.join("skills/review/link")).unwrap();
+    assert!(public_skill_at(&fixture.root, "skills/review").is_err());
+}
+
+#[test]
+fn imported_skills_load_after_the_factory_level_and_report_their_selectors() {
+    let mut fixture = Fixture::new(&[(
+        "skills/a.yaml",
+        "source: acme/referenced\ninclude: [extra]\n",
+    )]);
+    write_skill(&fixture.root.join(FACTORY_SKILLS).join("guard"));
+    fixture.imports = vec![
+        imported(
+            "imports/slim.yaml",
+            "shared",
+            &[
+                ("shared/skills/*", true, "*"),
+                ("shared/skills/missing", false, "missing"),
+                ("shared/skills/missing", false, "skills/missing"),
+            ],
+            &[("shared/skills/dropped", false)],
+        ),
+        imported(
+            "imports/tools.yaml",
+            "tools",
+            &[("tools/skills/new", false, "new")],
+            &[],
+        ),
+    ];
+    let (skill_dirs, report) = fixture.resolve(
+        GITHUB,
+        &[
+            ("referenced", Source::Skills(&[".agents/skills/extra"])),
+            (
+                "shared",
+                Source::Skills(&[
+                    "shared/skills/guard",
+                    "shared/skills/extra",
+                    "shared/skills/new",
+                    "shared/skills/dropped",
+                ]),
+            ),
+            ("tools", Source::Skills(&["tools/skills/new"])),
+        ],
+    );
+    let [referenced, slim, tools] = report.references.as_slice() else {
+        panic!("{report:?}");
+    };
+    assert_eq!(loaded(referenced), [".agents/skills/extra"]);
+    // Losing on name to the Factory's own skill or its reference file isn't a warning, while two
+    // imports selecting the same name is. Entries are reported as the import or bundle wrote them.
+    assert_eq!(
+        (slim.reference_file.as_str(), slim.level),
+        ("imports/slim.yaml", ReferenceLevel::Factory)
+    );
+    assert_eq!(loaded(slim), ["shared/skills/new"]);
+    // Selectors that resolve to the same path keep their own labels.
+    assert_eq!(
+        unresolved(slim),
+        [
+            ("missing", UnresolvedReason::NoMatch),
+            ("skills/missing", UnresolvedReason::NoMatch)
+        ]
+    );
+    assert_eq!(unresolved(tools), [("new", UnresolvedReason::Collision)]);
+    let source = slim.source.as_ref().unwrap();
+    assert_eq!(source.requested_ref.as_deref(), Some("main"));
+    assert!(source.resolved_sha.is_some());
+    assert_eq!(
+        skill_dirs,
+        [
+            AGENT_SKILLS.into(),
+            FACTORY_SKILLS.into(),
+            fixture.generated(1)
+        ]
+    );
+}
+
+#[test]
+fn imported_skills_check_out_the_applied_commit_not_the_named_ref() {
+    let mut fixture = Fixture::new(&[(
+        "skills/a.yaml",
+        "source: acme/shared@main\ninclude: [extra]\n",
+    )]);
+    fixture.imports = vec![imported(
+        "imports/slim.yaml",
+        "shared",
+        &[("shared/skills/*", true, "*")],
+        &[],
+    )];
+    let discovery = fixture.discovery(GITHUB);
+    let (batch, _) = discovery.plan_sources(&[], &HashMap::new());
+    let heads = batch
+        .repositories
+        .iter()
+        .map(|request| request.head.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        heads,
+        [
+            Some(RepositoryHeadRef::Branch("main".to_owned())),
+            Some(RepositoryHeadRef::CommitSha(APPLIED_COMMIT.to_owned())),
+        ]
+    );
+}
+
+#[test]
+fn imported_skills_load_without_a_factory_skills_folder() {
+    let mut fixture = Fixture::new(&[]);
+    fixture.imports = vec![imported(
+        "imports/slim.yaml",
+        "shared",
+        &[("shared/skills/*", true, "*")],
+        &[],
+    )];
+    let (skill_dirs, report) = fixture.resolve(
+        GITHUB,
+        &[("shared", Source::Skills(&["shared/skills/new"]))],
+    );
+    let [slim] = report.references.as_slice() else {
+        panic!("{report:?}");
+    };
+    assert_eq!(loaded(slim), ["shared/skills/new"]);
+    assert_eq!(
+        skill_dirs,
+        [
+            AGENT_SKILLS.into(),
+            FACTORY_SKILLS.into(),
+            fixture.generated(1)
+        ]
+    );
+}
+
+#[test]
+fn a_failed_pinned_checkout_reports_the_commit_and_each_selector() {
+    let mut fixture = Fixture::new(&[]);
+    fixture.imports = vec![imported(
+        "imports/slim.yaml",
+        "shared",
+        &[
+            ("shared/skills/guard", false, "guard"),
+            ("shared/skills/guard", false, "skills/guard"),
+        ],
+        &[],
+    )];
+    let (_, report) = fixture.resolve(
+        GITHUB,
+        &[("shared", Source::Fails(CheckoutFailureKind::Checkout))],
+    );
+    let [slim] = report.references.as_slice() else {
+        panic!("{report:?}");
+    };
+    let source = slim.source.as_ref().unwrap();
+    assert_eq!(
+        (
+            source.requested_ref.as_deref(),
+            source.pinned_sha.as_deref()
+        ),
+        (Some("main"), Some(APPLIED_COMMIT))
+    );
+    assert_eq!(
+        unresolved(slim),
+        [
+            ("guard", UnresolvedReason::RefNotFound),
+            ("skills/guard", UnresolvedReason::RefNotFound)
+        ]
+    );
 }

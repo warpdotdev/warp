@@ -741,6 +741,25 @@ pub(crate) fn classify_renderable_error(
                 PlatformErrorCode::InternalError,
             )),
         ),
+        RenderableAIError::HarnessAuthFailed { message } => {
+            let mut update = TaskStatusUpdate::with_error_code(
+                message,
+                PlatformErrorCode::AuthenticationRequired,
+            );
+            update
+                .platform_error
+                .as_mut()
+                .expect("platform error")
+                .metrics_category = Some("acp_auth_failed".to_owned());
+            (AgentTaskState::Failed, Some(update))
+        }
+        RenderableAIError::ProviderUsageLimit { message } => (
+            AgentTaskState::Failed,
+            Some(TaskStatusUpdate::with_error_code(
+                message,
+                PlatformErrorCode::BudgetExceeded,
+            )),
+        ),
         RenderableAIError::ChatGPTSubscriptionError { .. } => (
             AgentTaskState::Failed,
             Some(TaskStatusUpdate::with_error_code(

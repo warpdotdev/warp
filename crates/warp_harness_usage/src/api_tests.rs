@@ -7,6 +7,7 @@ use super::*;
 
 const CLAUDE_FIXTURE: &str = include_str!("fixtures/api/claude.json");
 const CODEX_FIXTURE: &str = include_str!("fixtures/api/codex.json");
+const ANTIGRAVITY_FIXTURE: &str = include_str!("fixtures/api/antigravity.json");
 
 fn request(snapshot: HarnessUsageSnapshot) -> HarnessUsageRequest {
     HarnessUsageRequest::new(
@@ -92,10 +93,70 @@ fn requests_match_contract_fixtures() {
         },
     }));
 
-    for (actual, fixture) in [(claude, CLAUDE_FIXTURE), (codex, CODEX_FIXTURE)] {
+    let antigravity = request(HarnessUsageSnapshot::Antigravity(UsageSnapshot {
+        coverage: Coverage {
+            token_status: CoverageStatus::Known,
+            tool_status: CoverageStatus::Unavailable,
+        },
+        payload: UsagePayload {
+            usage: Some(AntigravityUsage {
+                input_tokens: Some(1200),
+                output_tokens: Some(300),
+                cached_read_tokens: Some(400),
+                thought_tokens: Some(50),
+                total_tokens: Some(1550),
+            }),
+            attribution: vec![AttributedUsage {
+                attribution: Attribution {
+                    model: Some("gemini-2.5-pro".into()),
+                    ..Default::default()
+                },
+                usage: AntigravityUsage {
+                    input_tokens: Some(1200),
+                    output_tokens: Some(300),
+                    cached_read_tokens: Some(400),
+                    thought_tokens: Some(50),
+                    total_tokens: Some(1550),
+                },
+            }],
+            tool_calls: None,
+        },
+    }));
+
+    for (actual, fixture) in [
+        (claude, CLAUDE_FIXTURE),
+        (codex, CODEX_FIXTURE),
+        (antigravity, ANTIGRAVITY_FIXTURE),
+    ] {
         assert_eq!(
             serde_json::to_value(actual).unwrap(),
             serde_json::from_str::<Value>(fixture).unwrap()
         );
+    }
+}
+
+#[test]
+fn native_session_origin_is_optional_and_serializes_as_wire_values() {
+    let snapshot = HarnessUsageSnapshot::ClaudeCode(UsageSnapshot {
+        coverage: Coverage {
+            token_status: CoverageStatus::Partial,
+            tool_status: CoverageStatus::Unavailable,
+        },
+        payload: UsagePayload {
+            usage: None,
+            attribution: Vec::new(),
+            tool_calls: None,
+        },
+    });
+    let mut report = request(snapshot);
+    let value = serde_json::to_value(&report).unwrap();
+    assert!(value.get("session_origin").is_none());
+    for (origin, expected) in [
+        (HarnessSessionOrigin::Fresh, "fresh"),
+        (HarnessSessionOrigin::Resumed, "resumed"),
+    ] {
+        report.session_origin = Some(origin);
+        let value = serde_json::to_value(&report).unwrap();
+        assert_eq!(value["session_origin"], expected);
     }
 }
