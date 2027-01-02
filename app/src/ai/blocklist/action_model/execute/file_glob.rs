@@ -199,7 +199,7 @@ fn is_file_glob_v2(input: &ExecuteActionInput) -> bool {
     matches!(input.action.action, AIAgentActionType::FileGlobV2 { .. })
 }
 
-async fn run_file_glob(
+pub(super) async fn run_file_glob(
     patterns: Vec<String>,
     absolute_path: String,
     session: Option<Arc<Session>>,

@@ -13,6 +13,7 @@ pub(super) mod read_skill;
 pub(super) mod request_computer_use;
 pub(super) mod request_file_edits;
 pub(super) mod run_agents;
+pub(super) mod run_code;
 pub(super) mod search_codebase;
 pub(super) mod send_message;
 pub(super) mod shell_command;
@@ -100,6 +101,7 @@ use warp_util::file_type::is_buffer_binary;
 use warpui::r#async::{Spawnable, SpawnableOutput};
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
+use self::run_code::RunCodeExecutor;
 use self::search_codebase::SearchCodebaseExecutor;
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::{AIAgentAction, AIAgentActionResult, CancellationReason, ServerOutputId};
@@ -263,6 +265,7 @@ pub struct BlocklistAIActionExecutor {
     read_files_executor: ModelHandle<ReadFilesExecutor>,
     upload_artifact_executor: ModelHandle<UploadArtifactExecutor>,
     search_codebase_executor: ModelHandle<SearchCodebaseExecutor>,
+    run_code_executor: ModelHandle<RunCodeExecutor>,
     request_file_edits_executor: ModelHandle<RequestFileEditsExecutor>,
     grep_executor: ModelHandle<GrepExecutor>,
     file_glob_executor: ModelHandle<FileGlobExecutor>,
@@ -314,8 +317,17 @@ impl BlocklistAIActionExecutor {
         let search_codebase_executor = ctx.add_model(|ctx| {
             SearchCodebaseExecutor::new(
                 active_session.clone(),
+                get_relevant_files_controller.clone(),
+                terminal_view_id,
+                ctx,
+            )
+        });
+        let run_code_executor = ctx.add_model(|ctx| {
+            RunCodeExecutor::new(
+                active_session.clone(),
                 get_relevant_files_controller,
                 terminal_view_id,
+                team_context_resolver.clone(),
                 ctx,
             )
         });
@@ -373,6 +385,7 @@ impl BlocklistAIActionExecutor {
             read_files_executor,
             upload_artifact_executor,
             search_codebase_executor,
+            run_code_executor,
             request_file_edits_executor,
             grep_executor,
             file_glob_executor,
@@ -538,6 +551,9 @@ impl BlocklistAIActionExecutor {
                 .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
             AIAgentActionType::SearchCodebase(..) => self
                 .search_codebase_executor
+                .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
+            AIAgentActionType::RunCode(..) => self
+                .run_code_executor
                 .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
             AIAgentActionType::Grep { .. } => self
                 .grep_executor
@@ -773,6 +789,15 @@ impl BlocklistAIActionExecutor {
                     })
                     .into()
             }
+            AIAgentActionType::RunCode(..) => {
+                let team_context_resolver = self.team_context_resolver.clone();
+                self.run_code_executor
+                    .update(ctx, |executor, ctx| {
+                        let team_scope = RequestTeamScope::from_scope(&team_context_resolver(ctx));
+                        executor.execute(input, team_scope, ctx)
+                    })
+                    .into()
+            }
             AIAgentActionType::Grep { .. } => self
                 .grep_executor
                 .update(ctx, |executor, ctx| executor.execute(input, ctx))
@@ -1002,6 +1027,10 @@ impl BlocklistAIActionExecutor {
                 self.search_codebase_executor.update(ctx, |executor, ctx| {
                     executor.cancel_execution(&running.action.id, ctx);
                 });
+            } else if matches!(running.action.action, AIAgentActionType::RunCode(..)) {
+                self.run_code_executor.update(ctx, |executor, _| {
+                    executor.cancel_execution(&running.action.id);
+                });
             } else if matches!(running.action.action, AIAgentActionType::RunAgents(..)) {
                 self.run_agents_executor.update(ctx, |executor, ctx| {
                     executor.cancel_execution(&running.action.id, ctx);
@@ -1136,6 +1165,9 @@ impl BlocklistAIActionExecutor {
                     executor.should_autoexecute(input, &team_context_resolver(ctx), ctx)
                 })
             }
+            AIAgentActionType::RunCode(_) => self.run_code_executor.update(ctx, |executor, ctx| {
+                executor.should_autoexecute(input, &team_context_resolver(ctx), ctx)
+            }),
             AIAgentActionType::RequestFileEdits { .. } => {
                 self.request_file_edits_executor
                     .update(ctx, |executor, ctx| {

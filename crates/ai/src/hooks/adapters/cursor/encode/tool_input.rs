@@ -280,6 +280,12 @@ pub(super) fn tool_input(action: &AIAgentActionType, envelope: &HookEnvelope) ->
             Value::Object(fields)
         }
         AIAgentActionType::Narrate { text } => json!({ "text": text }),
+        AIAgentActionType::RunCode(req) => json!({
+            "code": req.code,
+            "language": req.language,
+            "timeout_ms": req.timeout_ms,
+            "working_directory": req.working_directory,
+        }),
         AIAgentActionType::StopRecording {
             recording_id,
             should_persist,
@@ -384,6 +390,7 @@ pub(super) fn mcp_server_id(action: &AIAgentActionType) -> Option<Uuid> {
         | AIAgentActionType::RequestComputerUse(_)
         | AIAgentActionType::StartRecording { .. }
         | AIAgentActionType::Narrate { .. }
+        | AIAgentActionType::RunCode(_)
         | AIAgentActionType::StopRecording { .. }
         | AIAgentActionType::ReadSkill(_)
         | AIAgentActionType::FetchConversation { .. }

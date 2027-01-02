@@ -730,6 +730,9 @@ impl ConvertAPIToolCallToAIAgentAction for api::message::ToolCall {
             api::message::tool_call::Tool::Narrate(cue) => {
                 create_standard_action(AIAgentActionType::Narrate { text: cue.text })
             }
+            api::message::tool_call::Tool::RunCode(run_code) => {
+                create_standard_action(run_code.into())
+            }
             api::message::tool_call::Tool::StopRecording(stop_recording) => {
                 create_standard_action(stop_recording.into())
             }

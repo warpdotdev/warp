@@ -310,6 +310,17 @@ pub mod text {
                 AIAgentActionResultType::StartRecording(_)
                 | AIAgentActionResultType::Narrate(_)
                 | AIAgentActionResultType::StopRecording(_) => Ok(()),
+                AIAgentActionResultType::RunCode(result) => match result {
+                    ai::agent::action_result::RunCodeResult::Success { output, .. } => {
+                        writeln!(w, "{output}")
+                    }
+                    ai::agent::action_result::RunCodeResult::Error { message, .. } => {
+                        writeln!(w, "Run code error: {message}")
+                    }
+                    ai::agent::action_result::RunCodeResult::Cancelled => {
+                        writeln!(w, "{CANCELLED_MESSAGE}")
+                    }
+                },
                 AIAgentActionResultType::FetchConversation(result) => match result {
                     FetchConversationResult::Success { directory_path } => {
                         writeln!(w, "Fetched conversation to {directory_path}")
@@ -435,6 +446,14 @@ pub mod text {
                         writeln!(w, "Starting recording")?;
                     }
                     AIAgentActionType::Narrate { .. } => (),
+                    AIAgentActionType::RunCode(req) => {
+                        let lang = if req.language.is_empty() {
+                            "javascript"
+                        } else {
+                            req.language.as_str()
+                        };
+                        writeln!(w, "Running {lang} code")?;
+                    }
                     AIAgentActionType::StopRecording {
                         recording_id,
                         should_persist,
@@ -1212,6 +1231,7 @@ pub mod json {
                     // Internal or non-CLI tool calls: skip them
                     AIAgentActionType::StartRecording { .. }
                     | AIAgentActionType::Narrate { .. }
+                    | AIAgentActionType::RunCode(_)
                     | AIAgentActionType::StopRecording { .. }
                     | AIAgentActionType::SuggestNewConversation { .. }
                     | AIAgentActionType::SuggestPrompt { .. }

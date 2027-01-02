@@ -458,6 +458,7 @@ impl From<&AIAgentActionType> for PersistedAIAgentActionType {
             // a restart, so there is nothing useful to persist.
             AIAgentActionType::StartRecording { .. }
             | AIAgentActionType::Narrate { .. }
+            | AIAgentActionType::RunCode(_)
             | AIAgentActionType::StopRecording { .. } => Self::NotPersisted,
         }
     }

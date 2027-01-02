@@ -507,6 +507,7 @@ fn label_for_action(
             State::Cancelled => "Start recording cancelled".to_owned(),
         },
         AIAgentActionType::Narrate { .. } => summary_label("Narration cue", state),
+        AIAgentActionType::RunCode(_) => summary_label("Run code", state),
         AIAgentActionType::StopRecording { .. } => match state {
             State::Pending | State::Blocked => "Stop recording".to_owned(),
             State::Constructing | State::Running => "Stopping recording…".to_owned(),

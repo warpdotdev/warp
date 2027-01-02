@@ -131,6 +131,7 @@ pub(super) fn finished_shell_command(payload: &HookPayload) -> Option<FinishedSh
         | AIAgentActionResultType::RequestComputerUse(_)
         | AIAgentActionResultType::StartRecording(_)
         | AIAgentActionResultType::Narrate(_)
+        | AIAgentActionResultType::RunCode(_)
         | AIAgentActionResultType::StopRecording(_)
         | AIAgentActionResultType::FetchConversation(_)
         | AIAgentActionResultType::SendMessageToAgent(_)

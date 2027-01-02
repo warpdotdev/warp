@@ -33,6 +33,7 @@ pub(super) fn tool_name(action: &AIAgentActionType) -> Cow<'static, str> {
         AIAgentActionType::RequestComputerUse(_) => "RequestComputerUse",
         AIAgentActionType::StartRecording { .. } => "StartRecording",
         AIAgentActionType::Narrate { .. } => "Narrate",
+        AIAgentActionType::RunCode(_) => "RunCode",
         AIAgentActionType::StopRecording { .. } => "StopRecording",
         AIAgentActionType::ReadDocuments(_) => "ReadDocuments",
         AIAgentActionType::EditDocuments(_) => "EditDocuments",

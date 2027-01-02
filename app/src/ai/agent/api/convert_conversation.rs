@@ -1735,6 +1735,14 @@ pub(crate) fn convert_tool_call_result_to_input(
                 context,
             })
         }
+        Some(ToolCallResultType::RunCode(result)) => Some(AIAgentInput::ActionResult {
+            result: AIAgentActionResult {
+                id: tool_call_id.into(),
+                task_id: task_id.clone(),
+                result: AIAgentActionResultType::RunCode(result.clone().into()),
+            },
+            context,
+        }),
         Some(ToolCallResultType::StopRecording(result)) => {
             let stop_result = match &result.result {
                 Some(api::stop_recording_result::Result::Success(success)) => {
@@ -1921,6 +1929,9 @@ fn create_cancelled_result_for_tool_call(
         }
         ToolType::Narrate(_) => {
             AIAgentActionResultType::Narrate(ai::agent::action_result::NarrateResult::Cancelled)
+        }
+        ToolType::RunCode(_) => {
+            AIAgentActionResultType::RunCode(ai::agent::action_result::RunCodeResult::Cancelled)
         }
         ToolType::StopRecording(_) => {
             AIAgentActionResultType::StopRecording(StopRecordingResult::Cancelled)

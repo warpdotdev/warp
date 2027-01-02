@@ -92,6 +92,9 @@ pub enum AIAgentActionResultType {
     StopRecording(StopRecordingResult),
     Narrate(NarrateResult),
 
+    /// The result of executing a `RunCode` script.
+    RunCode(RunCodeResult),
+
     /// The result of fetching a conversation's tasks.
     FetchConversation(FetchConversationResult),
 
@@ -194,6 +197,7 @@ impl Display for AIAgentActionResultType {
                 NarrateResult::Error(error) => f.write_str(error),
                 NarrateResult::Cancelled => f.write_str("Narration cancelled"),
             },
+            AIAgentActionResultType::RunCode(result) => result.fmt(f),
             AIAgentActionResultType::FetchConversation(result) => result.fmt(f),
             AIAgentActionResultType::SendMessageToAgent(result) => result.fmt(f),
             AIAgentActionResultType::TransferShellCommandControlToUser(result) => result.fmt(f),
@@ -907,6 +911,7 @@ impl AIAgentActionResultType {
             AIAgentActionResultType::RequestComputerUse(_) => "The computer use request result",
             AIAgentActionResultType::StartRecording(_) => "The result of starting a recording",
             AIAgentActionResultType::Narrate(_) => "Narration cue",
+            AIAgentActionResultType::RunCode(_) => "The result of running code",
             AIAgentActionResultType::StopRecording(_) => "The result of stopping a recording",
             AIAgentActionResultType::FetchConversation(_) => "The fetched conversation tasks",
             AIAgentActionResultType::SendMessageToAgent(_) => "The result of sending a message",
@@ -954,6 +959,7 @@ impl AIAgentActionResultType {
             | Self::RequestComputerUse(RequestComputerUseResult::Approved { .. })
             | Self::StartRecording(StartRecordingResult::Success(_))
             | Self::Narrate(NarrateResult::Recorded)
+            | Self::RunCode(RunCodeResult::Success { .. })
             | Self::StopRecording(
                 StopRecordingResult::Success(_) | StopRecordingResult::Discarded,
             )
@@ -999,6 +1005,7 @@ impl AIAgentActionResultType {
             | Self::StartRecording(StartRecordingResult::Error(_))
             | Self::StopRecording(StopRecordingResult::Error(_))
             | Self::Narrate(NarrateResult::Error(_))
+            | Self::RunCode(RunCodeResult::Error { .. })
             | Self::FetchConversation(FetchConversationResult::Error(_))
             | Self::SendMessageToAgent(SendMessageToAgentResult::Error(_))
             | Self::AskUserQuestion(AskUserQuestionResult::Error(_))
@@ -1043,6 +1050,7 @@ impl AIAgentActionResultType {
             | Self::StartRecording(StartRecordingResult::Cancelled)
             | Self::StopRecording(StopRecordingResult::Cancelled)
             | Self::Narrate(NarrateResult::Cancelled)
+            | Self::RunCode(RunCodeResult::Cancelled)
             | Self::TransferShellCommandControlToUser(
                 TransferShellCommandControlToUserResult::Cancelled,
             )
@@ -1735,6 +1743,56 @@ impl Display for WaitForEventsResult {
         match self {
             Self::Completed => write!(f, "Wait for events completed"),
             Self::Cancelled => write!(f, "Wait for events cancelled"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RunCodeErrorKind {
+    Unspecified,
+    Syntax,
+    Runtime,
+    Timeout,
+    Bridge,
+    RuntimeUnavailable,
+    UnsupportedLanguage,
+    ResourceLimit,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunCodeExecutionStats {
+    pub duration_ms: u64,
+    pub total_bridged_tool_calls: u32,
+    pub bridged_tool_call_counts: std::collections::HashMap<String, u32>,
+    pub raw_output_bytes: u64,
+    pub returned_output_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RunCodeResult {
+    Success {
+        output: String,
+        stderr: String,
+        truncated: bool,
+        stats: RunCodeExecutionStats,
+    },
+    Error {
+        message: String,
+        kind: RunCodeErrorKind,
+        traceback: String,
+        partial_output: String,
+        truncated: bool,
+        stats: RunCodeExecutionStats,
+    },
+    Cancelled,
+}
+
+impl Display for RunCodeResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunCodeResult::Success { output, .. } => f.write_str(output),
+            RunCodeResult::Error { message, .. } => write!(f, "Run code error: {message}"),
+            RunCodeResult::Cancelled => f.write_str("Run code cancelled"),
         }
     }
 }

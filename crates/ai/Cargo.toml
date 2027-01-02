@@ -25,6 +25,7 @@ globset.workspace = true
 prost-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+secret_redaction.workspace = true
 serde_yaml.workspace = true
 schemars = "1"
 settings_value.workspace = true
@@ -89,7 +90,7 @@ languages.workspace = true
 rand.workspace = true
 serde_urlencoded.workspace = true
 syntax_tree.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["io-util", "net", "process", "rt-multi-thread", "sync", "time"] }
 watcher.workspace = true
 notify-debouncer-full.workspace = true
 

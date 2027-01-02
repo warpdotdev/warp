@@ -91,6 +91,7 @@ pub(super) fn tool_parts(action: &AIAgentActionType) -> Vec<ToolPart<'_>> {
         | AIAgentActionType::RequestComputerUse(_)
         | AIAgentActionType::StartRecording { .. }
         | AIAgentActionType::Narrate { .. }
+        | AIAgentActionType::RunCode(_)
         | AIAgentActionType::StopRecording { .. }
         | AIAgentActionType::ReadSkill(_)
         | AIAgentActionType::FetchConversation { .. }

@@ -138,6 +138,7 @@ impl ToolExt for api::message::tool_call::Tool {
             Tool::RunAgents(_) => "orchestrate",
             Tool::StartRecording(_) => "start_recording",
             Tool::Narrate(_) => "narrate",
+            Tool::RunCode(_) => "run_code",
             Tool::StopRecording(_) => "stop_recording",
             // Matches the legacy server-handled name so analytics don't
             // double-count the rollout.

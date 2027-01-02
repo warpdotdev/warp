@@ -606,6 +606,9 @@ pub enum FeatureFlag {
     /// Enables timestamped narration cues during cloud computer-use recordings.
     ComputerUseNarration,
 
+    /// Advertises and executes the `run_code` tool for programmatic batched tool calling.
+    AgentCodeMode,
+
     /// Gates the Windows `gdigrab` recorder behind its own switch, on top of
     /// [`FeatureFlag::VideoRecording`]. Windows capture is newer and less proven than the
     /// macOS/Linux ffmpeg paths, so it rolls out and can be killed independently of them.
