@@ -4,8 +4,13 @@
 /// to avoid duplication. These tests focus on Linux-specific clipboard behavior.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod clipboard_tests {
+    use arboard::LinuxClipboardKind;
+    use parking_lot::Mutex;
+
     use crate::clipboard::{Clipboard, ClipboardContent};
     use crate::windowing::winit::linux::LinuxClipboard;
+
+    static CLIPBOARD_LOCK: Mutex<()> = Mutex::new(());
 
     fn create_test_clipboard() -> Option<LinuxClipboard> {
         LinuxClipboard::new().ok()
@@ -16,6 +21,7 @@ mod clipboard_tests {
     where
         F: FnOnce(&mut LinuxClipboard),
     {
+        let _lock = CLIPBOARD_LOCK.lock();
         let mut clipboard = match create_test_clipboard() {
             Some(clipboard) => clipboard,
             None => {
@@ -105,20 +111,26 @@ mod clipboard_tests {
     }
 
     #[test]
-    fn test_primary_clipboard_operations() {
+    fn reads_text_from_primary_selection() {
         with_test_clipboard(|clipboard| {
-            let test_content = ClipboardContent::plain_text("Primary clipboard test".to_string());
+            let primary = ClipboardContent::plain_text("Primary selection".to_string());
+            match clipboard.write_to_specific_clipboard(LinuxClipboardKind::Primary, &primary) {
+                Ok(()) => {}
+                Err(arboard::Error::ClipboardNotSupported) => {
+                    eprintln!("Skipping test - primary selection is unsupported");
+                    return;
+                }
+                Err(err) => panic!("Failed to write the primary selection: {err}"),
+            }
+            clipboard.write(ClipboardContent::plain_text(
+                "Regular clipboard".to_string(),
+            ));
 
-            // Test primary clipboard write (should not panic)
-            clipboard.write_to_primary_clipboard(test_content.clone());
-
-            // Test primary clipboard read (should return valid ClipboardContent)
-            let read_content = clipboard.read_from_primary_clipboard();
-
-            // Should always return a ClipboardContent struct, even if empty
-            // (this tests the fallback behavior when primary clipboard isn't supported)
-            assert!(matches!(read_content.images, None | Some(_)));
-            assert!(matches!(read_content.html, None | Some(_)));
+            assert_eq!(clipboard.read().plain_text, "Regular clipboard");
+            assert_eq!(
+                clipboard.read_from_primary_clipboard().plain_text,
+                "Primary selection"
+            );
         });
     }
 
