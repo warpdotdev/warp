@@ -661,9 +661,8 @@ checksum = "dde20b3d026af13f561bdd0f15edf01fc734f0dafcedbaf42bba506a9517f223"
 
 [[package]]
 name = "arboard"
-version = "3.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0348a1c054491f4bfe6ab86a7b6ab1e44e45d899005de92f58b3df180b36ddaf"
+version = "3.7.0"
+source = "git+https://github.com/1Password/arboard?rev=a7e55607b717f1aef7a080ace19cfb9daf1a28fb#a7e55607b717f1aef7a080ace19cfb9daf1a28fb"
 dependencies = [
  "clipboard-win",
  "image",
